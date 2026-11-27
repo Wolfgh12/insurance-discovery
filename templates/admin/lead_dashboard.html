@@ -5,6 +5,10 @@
 
 {% block extra_css %}
 <style>
+  .main-content {
+    max-width: 1240px;
+  }
+
   .admin-layout {
     display: flex;
     flex-direction: column;
@@ -23,10 +27,10 @@
     border-bottom: 2px solid #E2E8F0;
   }
 
-  /* Touch-Optimized Mobile Button Grid */
+  /* Symmetrical 4x2 Desktop Tile Grid */
   .admin-button-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.85rem;
   }
 
@@ -178,7 +182,7 @@
   .data-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.84rem;
+    font-size: 0.8rem;
     text-align: left;
   }
 
@@ -186,13 +190,13 @@
     background: #F8FAFC;
     color: #475569;
     font-weight: 700;
-    padding: 0.75rem 1rem;
+    padding: 0.65rem 0.7rem;
     border-bottom: 1px solid #E2E8F0;
     white-space: nowrap;
   }
 
   .data-table td {
-    padding: 0.85rem 1rem;
+    padding: 0.72rem 0.7rem;
     border-bottom: 1px solid #F1F5F9;
     color: #1E293B;
     vertical-align: middle;
@@ -281,13 +285,12 @@
     object-fit: cover;
   }
 
- /* Mobile Adjustments */
-  @media (max-width: 768px) {
+  /* Tablet & Mobile Adjustments */
+  @media (max-width: 992px) {
     .admin-button-grid {
       grid-template-columns: repeat(2, 1fr);
     }
   }
-
   /* Standardized Pagination Controls */
   .pagination-bar {
     display: flex;
