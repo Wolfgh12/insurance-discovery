@@ -1,4 +1,4 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 {% load static %}
 
 {% block title %}InheritanceBox | Insurance & Estate Discovery ibox{% endblock %}
@@ -2755,12 +2755,18 @@
       The credentials submitted do not match the registered next-of-kin records deposited by the policyholder.
     </p>
 
-    <div style="background: rgba(15, 23, 42, 0.95); border: 1.5px solid rgba(239, 68, 68, 0.5); border-radius: 12px; padding: 1rem; margin-bottom: 1.25rem; text-align: left; font-size: 0.76rem; color: #CBD5E1; line-height: 1.5;">
+    <div style="background: rgba(15, 23, 42, 0.95); border: 1.5px solid rgba(239, 68, 68, 0.5); border-radius: 12px; padding: 1rem; margin-bottom: 1.15rem; text-align: left; font-size: 0.76rem; color: #CBD5E1; line-height: 1.5;">
       <div style="color: #F87171; font-weight: 800; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">
         🔒 Security Audit Notice:
       </div>
       <div>• Your full identity submission, session details, and 3-angle facial verifications have been permanently recorded into the audit ibox.</div>
-      <div style="margin-top: 4px;">• If you hold legitimate Letters of Administration from the High Court, you may proceed—your docket will be routed for manual desk review.</div>
+      <div style="margin-top: 6px;">• If you hold legitimate Letters of Administration from the High Court, please <a href="{% url 'vault:contact' %}" style="color: #38BDF8; font-weight: 800; text-decoration: underline;">contact InheritanceBox Support</a> or visit our Claims Desk directly with your certified court documents for manual verification.</div>
+    </div>
+
+    <div style="margin-bottom: 1.1rem;">
+      <button type="button" onclick="playVerificationFailedVoice()" style="background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.45); color: #FCA5A5; font-size: 0.8rem; font-weight: 800; padding: 6px 14px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-family: inherit;">
+        🔊 Replay Voice Notice
+      </button>
     </div>
 
     <div style="display: flex; justify-content: center;">
@@ -3787,6 +3793,11 @@
             currentAuditId = data.audit_id;
             pendingClaimantData = null;
             if (mismatchModal) mismatchModal.style.display = 'flex';
+            setTimeout(() => {
+              if (typeof window.playVerificationFailedVoice === 'function') {
+                window.playVerificationFailedVoice();
+              }
+            }, 250);
           }
         })
         .catch(err => {
@@ -3797,9 +3808,16 @@
       });
     }
 
+    window.playVerificationFailedVoice = function () {
+      speakFemaleVoice(
+        'Identity verification failed. The credentials submitted do not match the registered next-of-kin records deposited by the policyholder. Your submission and facial verification captures have been permanently recorded for security audit. If you hold legitimate Letters of Administration from the High Court, please contact InheritanceBox Support or visit our Claims Desk directly with your certified court documents.'
+      );
+    };
+
     // Exit handler for mismatch modal (no bypass option)
     if (abortMismatchBtn) {
       abortMismatchBtn.addEventListener('click', function () {
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
         if (mismatchModal) mismatchModal.style.display = 'none';
         pendingClaimantData = null;
         currentAuditId = null;
