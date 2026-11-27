@@ -54,4 +54,7 @@ urlpatterns = [
     path('portal/claimants/<int:grant_id>/toggle-verification/', views.toggle_claimant_grant_verification_view, name='toggle_claimant_grant_verification'),
     path('portal/audit-logs/<int:log_id>/delete/', views.delete_audit_log_view, name='delete_audit_log'),
     path('portal/inquiries/<int:inquiry_id>/update-status/', views.update_inquiry_status_view, name='update_inquiry_status'),
+    path('portal/security/unlock-user/<int:user_id>/', views.developer_unlock_account_view, name='developer_unlock_account'),
+    path('portal/security/unlock-device/<int:lock_id>/', views.developer_unlock_device_view, name='developer_unlock_device'),
+    path('portal/security/toggle-vpn/', views.toggle_vpn_blocker_view, name='toggle_vpn_blocker'),
 ]

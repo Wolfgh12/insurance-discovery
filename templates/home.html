@@ -1393,10 +1393,10 @@
   <button type="submit" class="btn-verify-search no-loader">Search Registry 🔍</button>
 </form>
 
-          <!-- Immediate Empty/Invalid Search Error Message -->
-          <div id="search-empty-feedback" class="search-empty-alert" role="alert" aria-live="polite">
+          <!-- Immediate Empty/Invalid/VPN Search Error Message -->
+          <div id="search-empty-feedback" class="search-empty-alert {% if name_error %}active{% endif %}" role="alert" aria-live="polite">
             <span style="font-size: 1rem;">⚠️</span>
-            <span id="search-feedback-text">Please provide both the registered First Name and Last Name of your relative.</span>
+            <span id="search-feedback-text">{{ name_error|default:"Please provide both the registered First Name and Last Name of your relative." }}</span>
           </div>
 
           <!-- Privacy & Safety Reassurance Sub-label -->

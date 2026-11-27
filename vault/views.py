@@ -47,11 +47,13 @@ from .models import (
     ClaimantAccessGrant,
     ContactInquiry,
     CustomUser,
+    DeviceLockout,
     EmergencyContact,
     EstateDocument,
     FamilyMember,
     InsuranceCompany,
     InvestmentHolding,
+    LoginSecurityLog,
     MilestonePrompt,
     PlatformConfiguration,
     PolicyClaim,
@@ -61,6 +63,16 @@ from .models import (
     UserSecurityAnswer,
     UserSubscription,
     VaultModuleCatalog,
+)
+
+from .security_engine import (
+    check_vpn_or_proxy,
+    developer_release_account_lockout,
+    evaluate_lockout_state,
+    get_device_fingerprint_hash,
+    get_real_client_ip,
+    record_failed_attempt,
+    record_successful_login,
 )
 
 PAYSTACK_SECRET_KEY = getattr(settings, 'PAYSTACK_SECRET_KEY', None)
@@ -113,7 +125,11 @@ def home_search_view(request):
 
     if first_name or last_name:
         has_searched = True
-        if not first_name or not last_name:
+        is_vpn, vpn_msg = check_vpn_or_proxy(request)
+        if is_vpn:
+            name_error = vpn_msg
+            has_searched = False
+        elif not first_name or not last_name:
             name_error = "Both First Name and Last Name are required to query the national clearinghouse."
         else:
             matched_users = list(CustomUser.objects.filter(
@@ -537,6 +553,10 @@ def check_claimant_match_view(request):
     # ====================================================
     # Path B: Terminal Evaluation Gate (All-or-Nothing)
     # ====================================================
+    is_vpn, vpn_msg = check_vpn_or_proxy(request)
+    if is_vpn:
+        return JsonResponse({'status': 'error', 'message': vpn_msg}, status=403)
+
     if not record_id or not claimant_name or not claimant_phone or not claimant_ghana_card:
         return JsonResponse({'status': 'error', 'message': 'All intake dossier fields are required.'}, status=400)
 
@@ -1200,6 +1220,22 @@ def signup_view(request):
 
     signup_errors = []
     preserved_sec_keys = {}
+    is_vpn, vpn_msg = check_vpn_or_proxy(request)
+
+    if is_vpn:
+        signup_errors.append(vpn_msg)
+        form = SignUpForm()
+        platform_config = PlatformConfiguration.get_solo()
+        return render(request, 'registration/signup.html', {
+            'form': form,
+            'signup_errors': signup_errors,
+            'vpn_blocked': True,
+            'preserved_sec_keys': preserved_sec_keys,
+            'platform_config': platform_config,
+            'tiered_pool': tiered_pool,
+            'tiers': ['TIER_1', 'TIER_2', 'TIER_3', 'TIER_4'],
+            'slots': list(range(1, 6)),
+        })
 
     if request.method == 'POST':
         for t in range(1, 5):
@@ -1429,8 +1465,25 @@ def login_view(request):
         return redirect('vault:dashboard')
 
     next_url = request.POST.get('next') or request.GET.get('next') or '/dashboard/'
-    client_ip = get_client_ip(request)
-    ip_throttle_key = f"throttle_ip_{client_ip}"
+    client_ip = get_real_client_ip(request)
+    device_hash = get_device_fingerprint_hash(request)
+
+    # 1. VPN / Proxy / Tor Interception
+    is_vpn, vpn_msg = check_vpn_or_proxy(request)
+    if is_vpn:
+        return render(request, 'registration/login.html', {
+            'vpn_blocked': True,
+            'vpn_message': vpn_msg,
+            'next': next_url,
+        })
+
+    # 2. Device / IP Persistent Lockout Check (Blocks typing immediately even after cache clear)
+    device_lock_state = evaluate_lockout_state(user=None, device_hash=device_hash, ip_address=client_ip)
+    if device_lock_state['locked']:
+        return render(request, 'registration/login.html', {
+            'lockout_state': device_lock_state,
+            'next': next_url,
+        })
 
     def prompt_single_saved_question(target_user):
         """Fetches 1 random question exclusively from the questions answered during registration."""
@@ -1447,6 +1500,7 @@ def login_view(request):
             return render(request, 'registration/login.html', {
                 'challenge_required': True,
                 'challenge_question': chosen.question.question_text,
+                'probation_warning': device_lock_state.get('in_probation') or (target_user.lockout_strikes == 1),
                 'next': next_url,
             })
 
@@ -1469,12 +1523,11 @@ def login_view(request):
             return render(request, 'registration/login.html', {
                 'challenge_required': True,
                 'challenge_question': chosen_prompt,
+                'probation_warning': device_lock_state.get('in_probation') or (target_user.lockout_strikes == 1),
                 'next': next_url,
             })
 
-        cache.delete(ip_throttle_key)
-        clean_user_id = re.sub(r'[\s\-]', '', target_user.username).lower()
-        cache.delete(f"throttle_acc_{clean_user_id}")
+        record_successful_login(request, target_user, device_hash, client_ip)
         login(request, target_user)
         messages.success(request, f"Welcome back, {target_user.first_name or target_user.username}!")
         return redirect(next_url)
@@ -1482,7 +1535,10 @@ def login_view(request):
     if request.method == 'GET':
         request.session.pop('login_security_challenge', None)
         request.session.pop('login_pending_user_id', None)
-        return render(request, 'registration/login.html', {'next': next_url})
+        return render(request, 'registration/login.html', {
+            'next': next_url,
+            'probation_warning': device_lock_state.get('in_probation', False),
+        })
 
     action = request.POST.get('action')
 
@@ -1493,24 +1549,47 @@ def login_view(request):
             return redirect('vault:login')
 
         user = get_object_or_404(CustomUser, id=challenge_data.get('user_id'))
+        acc_lock = evaluate_lockout_state(user=user, device_hash=device_hash, ip_address=client_ip)
+        if acc_lock['locked']:
+            request.session.pop('login_security_challenge', None)
+            return render(request, 'registration/login.html', {
+                'lockout_state': acc_lock,
+                'next': next_url,
+            })
+
         question_key = challenge_data.get('question_key')
         question_prompt = challenge_data.get('question_prompt', 'Security Question')
         next_destination = challenge_data.get('next_url', next_url)
         answer = request.POST.get('security_answer', '').strip()
 
         if user.verify_security_answer(question_key, answer):
-            cache.delete(ip_throttle_key)
-            clean_user_id = re.sub(r'[\s\-]', '', user.username).lower()
-            cache.delete(f"throttle_acc_{clean_user_id}")
+            record_successful_login(request, user, device_hash, client_ip)
             request.session.pop('login_security_challenge', None)
             request.session.pop('login_pending_user_id', None)
             login(request, user)
             messages.success(request, f"Identity confirmed. Welcome back, {user.first_name or user.username}!")
             return redirect(next_destination)
         else:
-            failed_attempts = cache.get(ip_throttle_key, 0) + 1
-            cache.set(ip_throttle_key, failed_attempts, timeout=900)
-            messages.error(request, "Incorrect security answer. Access denied.")
+            outcome = record_failed_attempt(
+                request=request,
+                user=user,
+                identifier_entered=user.username,
+                failure_stage='SECURITY_QUESTION',
+                device_hash=device_hash,
+                ip_address=client_ip,
+            )
+            if outcome['locked']:
+                request.session.pop('login_security_challenge', None)
+                return render(request, 'registration/login.html', {
+                    'lockout_state': outcome,
+                    'next': next_destination,
+                })
+
+            rem = outcome['remaining']
+            messages.error(
+                request,
+                f"Incorrect security answer. {rem} attempt{'s' if rem != 1 else ''} remaining before 24-hour security lockout."
+            )
             return render(request, 'registration/login.html', {
                 'challenge_required': True,
                 'challenge_question': question_prompt,
@@ -1572,25 +1651,6 @@ def login_view(request):
     username_or_card = request.POST.get('username', '').strip()
     password = request.POST.get('password', '').strip()
     clean_card = username_or_card.replace('-', '').replace(' ', '')
-    clean_identifier = re.sub(r'[\s\-]', '', username_or_card).lower()
-    account_throttle_key = f"throttle_acc_{clean_identifier}" if clean_identifier else None
-
-    ip_fails = cache.get(ip_throttle_key, 0)
-    acc_fails = cache.get(account_throttle_key, 0) if account_throttle_key else 0
-
-    if ip_fails >= 5:
-        messages.error(
-            request, 
-            "Too many failed login attempts recorded from this network. Access locked for 15 minutes."
-        )
-        return redirect('vault:login')
-
-    if acc_fails >= 5:
-        messages.error(
-            request, 
-            "This account is temporarily locked due to excessive failed attempts. Access locked for 15 minutes."
-        )
-        return redirect('vault:login')
 
     matched_user = CustomUser.objects.filter(
         Q(username__iexact=username_or_card)
@@ -1599,6 +1659,15 @@ def login_view(request):
         | Q(ghana_card_number__iexact=clean_card)
     ).first()
 
+    # Check persistent PostgreSQL Account Lock BEFORE authenticating (unbypassable via VPN/cache clear)
+    if matched_user and not (matched_user.is_superuser or matched_user.is_staff):
+        acc_lock = evaluate_lockout_state(user=matched_user, device_hash=device_hash, ip_address=client_ip)
+        if acc_lock['locked']:
+            return render(request, 'registration/login.html', {
+                'lockout_state': acc_lock,
+                'next': next_url,
+            })
+
     login_fail_url = reverse('vault:login')
     if next_url and next_url != '/dashboard/':
         login_fail_url += f'?next={next_url}'
@@ -1606,7 +1675,7 @@ def login_view(request):
     if matched_user and not matched_user.is_active:
         messages.error(
             request,
-            "This account is pending email activation. Please check your inbox or spam folder for your confirmation link."
+            "This account is pending email activation or suspended. Please check your email or contact support."
         )
         return redirect(login_fail_url)
 
@@ -1614,10 +1683,6 @@ def login_view(request):
     user = authenticate(request, username=target_username, password=password)
 
     if user is not None:
-        cache.delete(ip_throttle_key)
-        if account_throttle_key:
-            cache.delete(account_throttle_key)
-
         if user.is_superuser:
             return redirect('vault:admin_login')
         elif user.is_staff or user.user_type in ['STAFF', 'INSURER_ADMIN']:
@@ -1636,15 +1701,26 @@ def login_view(request):
 
         return prompt_single_saved_question(user)
 
-    new_ip_fails = ip_fails + 1
-    cache.set(ip_throttle_key, new_ip_fails, timeout=900)
-    if account_throttle_key:
-        cache.set(account_throttle_key, acc_fails + 1, timeout=900)
+    # Record failure against matched policyholder (if real) AND this device/IP
+    outcome = record_failed_attempt(
+        request=request,
+        user=matched_user if (matched_user and not (matched_user.is_superuser or matched_user.is_staff)) else None,
+        identifier_entered=username_or_card,
+        failure_stage='PASSWORD',
+        device_hash=device_hash,
+        ip_address=client_ip,
+    )
 
-    remaining = max(0, 5 - new_ip_fails)
+    if outcome['locked']:
+        return render(request, 'registration/login.html', {
+            'lockout_state': outcome,
+            'next': next_url,
+        })
+
+    remaining = outcome['remaining']
     messages.error(
-        request, 
-        f"Invalid username or password. {remaining} attempt{'s' if remaining != 1 else ''} remaining before temporary lockout."
+        request,
+        f"Invalid username or password. {remaining} attempt{'s' if remaining != 1 else ''} remaining before 24-hour security lockout."
     )
     return redirect(login_fail_url)
 
@@ -2743,8 +2819,72 @@ def lead_admin_dashboard_view(request):
         'active_admin_role': 'LEAD',
         'conflict_target': conflict_param,
         'platform_config': platform_config,
+        'locked_users': CustomUser.objects.filter(
+            Q(is_permanently_locked=True) | Q(login_locked_until__gt=timezone.now()) | Q(lockout_strikes__gte=1)
+        ).exclude(is_superuser=True).exclude(is_staff=True).order_by('-is_permanently_locked', '-login_locked_until'),
+        'locked_users_count': CustomUser.objects.filter(
+            Q(is_permanently_locked=True) | Q(login_locked_until__gt=timezone.now())
+        ).exclude(is_superuser=True).exclude(is_staff=True).count(),
+        'locked_devices': DeviceLockout.objects.filter(
+            Q(is_permanently_locked=True) | Q(locked_until__gt=timezone.now()) | Q(lockout_strikes__gte=1)
+        ).order_by('-updated_at')[:40],
+        'locked_devices_count': DeviceLockout.objects.filter(
+            Q(is_permanently_locked=True) | Q(locked_until__gt=timezone.now())
+        ).count(),
+        'recent_login_logs': LoginSecurityLog.objects.select_related('user').order_by('-created_at')[:50],
     }
     return render(request, 'admin/lead_dashboard.html', context)
+
+
+@login_required
+@lead_admin_required
+def developer_unlock_account_view(request, user_id):
+    """Strictly Superuser (Lead Developer) endpoint to clear a policyholder lockout and start fresh."""
+    if not request.user.is_superuser:
+        return JsonResponse({'status': 'error', 'message': 'Strictly Lead Developer (Superuser) clearance required.'}, status=403)
+    if request.method != 'POST':
+        return JsonResponse({'status': 'error', 'message': 'POST method required.'}, status=405)
+
+    target_user = get_object_or_404(CustomUser, id=user_id)
+    developer_release_account_lockout(target_user)
+    messages.success(
+        request,
+        f"Security lock cleared (fresh slate): {target_user.get_full_name() or target_user.username} can now sign in normally."
+    )
+    return redirect('vault:lead_admin_dashboard')
+
+
+@login_required
+@lead_admin_required
+def developer_unlock_device_view(request, lock_id):
+    """Strictly Superuser (Lead Developer) endpoint to clear a locked browser/IP device record."""
+    if not request.user.is_superuser:
+        return JsonResponse({'status': 'error', 'message': 'Strictly Lead Developer (Superuser) clearance required.'}, status=403)
+    if request.method != 'POST':
+        return JsonResponse({'status': 'error', 'message': 'POST method required.'}, status=405)
+
+    dev = get_object_or_404(DeviceLockout, id=lock_id)
+    ip_label = dev.ip_address or dev.device_hash[:10]
+    dev.delete()
+    messages.success(request, f"Device/IP lockout for {ip_label} cleared completely.")
+    return redirect('vault:lead_admin_dashboard')
+
+
+@login_required
+@lead_admin_required
+def toggle_vpn_blocker_view(request):
+    """Strictly Superuser toggle for site-wide VPN/Proxy/Tor blocking."""
+    if not request.user.is_superuser:
+        return JsonResponse({'status': 'error', 'message': 'Strictly Lead Developer (Superuser) clearance required.'}, status=403)
+    if request.method != 'POST':
+        return JsonResponse({'status': 'error', 'message': 'POST method required.'}, status=405)
+
+    cfg = PlatformConfiguration.get_solo()
+    cfg.security_block_vpn_enabled = not cfg.security_block_vpn_enabled
+    cfg.save(update_fields=['security_block_vpn_enabled'])
+    state_label = "ENABLED" if cfg.security_block_vpn_enabled else "DISABLED"
+    messages.success(request, f"VPN / Proxy Blocker is now {state_label} across Signup, Login & Discovery.")
+    return redirect('vault:lead_admin_dashboard')
 
 
 @login_required

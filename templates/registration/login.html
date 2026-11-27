@@ -254,7 +254,74 @@
       {% endfor %}
     {% endif %}
 
-    {% if fee_required %}
+    {% if vpn_blocked %}
+      <!-- Hard VPN / Proxy Block (Inputs Disabled) -->
+      <div class="challenge-card-box" style="border-color: #EF4444; background: linear-gradient(135deg, #1F0910 0%, #0F172A 100%); text-align: center;">
+        <div style="font-size: 2.2rem; margin-bottom: 0.4rem;">🛡️</div>
+        <div style="display: inline-block; background: rgba(239, 68, 68, 0.22); border: 1px solid #EF4444; color: #FCA5A5; font-size: 0.72rem; font-weight: 900; padding: 4px 10px; border-radius: 6px; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 0.6rem;">
+          VPN / Proxy Connection Blocked
+        </div>
+        <h3 style="margin: 0 0 0.5rem; font-size: 1.15rem; font-weight: 900; color: #FFFFFF;">Sign-In Disabled on VPN Networks</h3>
+        <p style="margin: 0 0 1rem; font-size: 0.83rem; color: #CBD5E1; line-height: 1.55;">
+          {{ vpn_message|default:"For your estate security, InheritanceBox does not permit sign-ins through VPNs, anonymous proxies, or Tor networks. Please disable your VPN and refresh this page." }}
+        </p>
+        <button type="button" onclick="window.location.reload()" class="btn-auth-submit" style="margin-top: 0;">
+          🔄 I Disabled My VPN — Retry
+        </button>
+      </div>
+
+    {% elif lockout_state and lockout_state.locked %}
+      <!-- Persistent Security Lockout Card (Strike 1: 24h Timer | Strike 2: Permanent — Zero Typing Allowed) -->
+      <div class="challenge-card-box" style="border-color: {% if lockout_state.permanent %}#DC2626{% else %}#F59E0B{% endif %}; background: linear-gradient(135deg, {% if lockout_state.permanent %}#24080C{% else %}#1C1507{% endif %} 0%, #0B192C 100%); text-align: center;">
+        <div style="font-size: 2.3rem; margin-bottom: 0.4rem;">{% if lockout_state.permanent %}⛔{% else %}🔒{% endif %}</div>
+        <div style="display: inline-block; background: {% if lockout_state.permanent %}rgba(220, 38, 38, 0.22); border: 1px solid #EF4444; color: #FCA5A5;{% else %}rgba(245, 158, 11, 0.22); border: 1px solid #F59E0B; color: #FCD34D;{% endif %} font-size: 0.72rem; font-weight: 900; padding: 4px 12px; border-radius: 6px; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 0.65rem;">
+          {% if lockout_state.permanent %}
+            Strike 2 • Permanent Security Lock
+          {% else %}
+            Strike 1 • 24-Hour Security Lock
+          {% endif %}
+        </div>
+
+        <h3 style="margin: 0 0 0.5rem; font-size: 1.18rem; font-weight: 900; color: #FFFFFF;">
+          {% if lockout_state.permanent %}
+            Vault Permanently Locked For Your Protection
+          {% else %}
+            Vault Locked For 24 Hours For Your Protection
+          {% endif %}
+        </h3>
+
+        <p style="margin: 0 0 1rem; font-size: 0.83rem; color: #CBD5E1; line-height: 1.55;">
+          {{ lockout_state.reason }}
+        </p>
+
+        {% if not lockout_state.permanent and lockout_state.seconds_remaining %}
+          <div style="background: rgba(15, 23, 42, 0.85); border: 1.5px solid rgba(245, 158, 11, 0.5); border-radius: 12px; padding: 0.9rem 1rem; margin-bottom: 1rem;">
+            <div style="font-size: 0.7rem; font-weight: 800; color: #FCD34D; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 4px;">
+              Time Remaining Before Sign-In Reopens
+            </div>
+            <div id="lockout-countdown-timer" data-seconds="{{ lockout_state.seconds_remaining }}" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.55rem; font-weight: 900; color: #FFFFFF; letter-spacing: 1.5px;">
+              24:00:00
+            </div>
+            <div style="font-size: 0.72rem; color: #FCA5A5; margin-top: 5px; font-weight: 700;">
+              ⚠️ Warning: Once this timer ends, a single wrong password or security answer triggers a permanent lock with no timer.
+            </div>
+          </div>
+        {% else %}
+          <div style="background: rgba(220, 38, 38, 0.14); border: 1.5px solid rgba(239, 68, 68, 0.5); border-radius: 12px; padding: 0.85rem 1rem; margin-bottom: 1rem; font-size: 0.8rem; color: #FECACA; font-weight: 700; line-height: 1.5;">
+            Sign-in is permanently disabled on this account/device (no countdown timer). Access can strictly be restored by our Lead Developer after identity verification through Administrators.
+          </div>
+        {% endif %}
+
+        <div style="background: rgba(6, 182, 212, 0.1); border: 1px dashed rgba(6, 182, 212, 0.45); border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 1.15rem; font-size: 0.78rem; color: #BAE6FD; text-align: left; line-height: 1.5;">
+          <strong>📧 Security Alert Sent:</strong> A notification explaining this security lock has been sent to the policyholder's registered email address. To verify your identity and request a fresh-slate release, contact our Administrators for Developer escalation.
+        </div>
+
+        <a href="{% url 'vault:contact' %}" class="btn-auth-submit" style="display: block; text-decoration: none; text-align: center; box-sizing: border-box; background: linear-gradient(135deg, #0284c7 0%, #06b6d4 100%); margin-top: 0;">
+          📞 Contact Team (Escalate to Developer) ➔
+        </a>
+      </div>
+
+    {% elif fee_required %}
       <!-- Stage 2: Statutory GHS 10.00 Registration Fee Payment Gate -->
       <div class="challenge-card-box" style="border-color: #F59E0B; background: linear-gradient(135deg, #0A192F 0%, #1E1B4B 100%);">
         <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
@@ -274,6 +341,7 @@
         {% csrf_token %}
         <input type="hidden" name="action" value="confirm_registration_fee">
         <input type="hidden" name="reference" id="id_fee_payment_reference" value="">
+        <input type="hidden" name="device_fingerprint" class="device-fp-input" value="">
         <input type="hidden" name="next" value="{{ next|default:'/dashboard/' }}">
 
         <button type="button" id="btn-pay-registration-fee" class="btn-auth-submit" style="background: linear-gradient(135deg, #D97706 0%, #F59E0B 100%); box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35);">
@@ -288,6 +356,12 @@
       </div>
 
     {% elif challenge_required %}
+      {% if probation_warning %}
+        <div class="auth-error-banner" style="background: #FEF3C7; border: 1.5px solid #F59E0B; color: #92400E;">
+          <span>⚠️</span>
+          <span><strong>Security Probation Active:</strong> Your 24-hour lock recently ended. Answer carefully—any single incorrect entry will trigger a permanent lock.</span>
+        </div>
+      {% endif %}
       <!-- Stage 3: Single Random Security Question Challenge -->
       <div class="challenge-card-box">
         <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
@@ -305,6 +379,7 @@
       <form method="POST" action="{% url 'vault:login' %}">
         {% csrf_token %}
         <input type="hidden" name="action" value="verify_security_challenge">
+        <input type="hidden" name="device_fingerprint" class="device-fp-input" value="">
         <input type="hidden" name="next" value="{{ next|default:'/dashboard/' }}">
 
         <div class="form-group">
@@ -331,10 +406,17 @@
       </div>
 
     {% else %}
+      {% if probation_warning %}
+        <div class="auth-error-banner" style="background: #FEF3C7; border: 1.5px solid #F59E0B; color: #92400E;">
+          <span>⚠️</span>
+          <span><strong>Security Probation Active:</strong> Your 24-hour lock has ended. Enter your details carefully—even 1 wrong attempt will permanently lock access pending Developer release.</span>
+        </div>
+      {% endif %}
       <!-- Stage 1: Standard Username & Password Entry -->
       <form method="POST" action="{% url 'vault:login' %}">
         {% csrf_token %}
         <input type="hidden" name="action" value="credentials">
+        <input type="hidden" name="device_fingerprint" class="device-fp-input" value="">
         <input type="hidden" name="next" value="{{ next|default:'/dashboard/' }}">
 
         <div class="form-group">

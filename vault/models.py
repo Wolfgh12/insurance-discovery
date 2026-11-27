@@ -97,6 +97,35 @@ class CustomUser(AbstractUser):
         help_text="Who was your first high school crush?"
     )
 
+    # 2-Strike Persistent Login Lockout & Known-Device Telemetry
+    failed_login_attempts = models.PositiveSmallIntegerField(
+        default=0,
+        help_text="Consecutive failed password or security-question attempts."
+    )
+    lockout_strikes = models.PositiveSmallIntegerField(
+        default=0,
+        help_text="0 = Clean, 1 = 24-Hour Strike (Probation after expiry), 2 = Permanent Developer-Only Lock."
+    )
+    login_locked_until = models.DateTimeField(
+        blank=True,
+        null=True,
+        help_text="Expiry timestamp for Strike 1 (24-hour lockout)."
+    )
+    is_permanently_locked = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="Strike 2 permanent lock. Strictly requires Lead Developer (Superuser) release."
+    )
+    lockout_reason = models.TextField(
+        blank=True,
+        null=True,
+        help_text="Plain-language security reason displayed to the policyholder when locked."
+    )
+    last_known_device_hash = models.CharField(max_length=64, blank=True, null=True)
+    last_known_ip = models.GenericIPAddressField(blank=True, null=True)
+    last_failed_device_hash = models.CharField(max_length=64, blank=True, null=True)
+    last_failed_ip = models.GenericIPAddressField(blank=True, null=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1027,6 +1056,11 @@ class PlatformConfiguration(models.Model):
         verbose_name="Poison Decoy Density",
         help_text="Number of simulated hex memory sectors, register dumps, and audit traps to inject."
     )
+    security_block_vpn_enabled = models.BooleanField(
+        default=True,
+        verbose_name="Block VPNs, Proxies & Tor (Signup, Login & Discovery)",
+        help_text="When enabled, blocks commercial VPNs, Tor exit nodes, and anonymous proxies on Signup, Login, and Claimant Discovery."
+    )
 
     # Modular Vault Feature Switches (Checked = Active | Unchecked = Coming Soon)
     module_policies_enabled = models.BooleanField(
@@ -1747,3 +1781,72 @@ class FamilyMember(models.Model):
 
     def __str__(self):
         return f"{self.full_name} ({self.get_relationship_display()}) - {self.user.username}'s Lineage"
+
+
+# 20. Persistent Device & IP Lockout Table (Blocks Random / Gibberish Brute-Force & Cache Clears)
+class DeviceLockout(models.Model):
+    device_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    ip_address = models.GenericIPAddressField(blank=True, null=True, db_index=True)
+    user_agent = models.TextField(blank=True, null=True)
+    last_target_identifier = models.CharField(max_length=150, blank=True, null=True)
+    failed_attempts = models.PositiveSmallIntegerField(default=0)
+    lockout_strikes = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(blank=True, null=True)
+    is_permanently_locked = models.BooleanField(default=False, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+        verbose_name = "Device / IP Lockout"
+        verbose_name_plural = "Device / IP Lockouts"
+
+    def __str__(self):
+        state = "PERMANENT" if self.is_permanently_locked else f"Strike {self.lockout_strikes} ({self.failed_attempts} fails)"
+        return f"{self.ip_address or 'Unknown IP'} [{self.device_hash[:10]}] - {state}"
+
+
+# 21. Forensic Login Failure Audit Log (Known-Device vs. Intruder Intelligence)
+class LoginSecurityLog(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="login_security_logs"
+    )
+    identifier_entered = models.CharField(max_length=150, blank=True, null=True)
+    ip_address = models.GenericIPAddressField(blank=True, null=True)
+    device_hash = models.CharField(max_length=64, blank=True, null=True)
+    user_agent = models.TextField(blank=True, null=True)
+    failure_stage = models.CharField(max_length=30, default="PASSWORD")
+    is_known_device = models.BooleanField(default=False)
+    resulting_action = models.CharField(max_length=30, default="ATTEMPT_FAILED")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = "Login Security Log"
+        verbose_name_plural = "Login Security Logs"
+
+    def __str__(self):
+        target = self.user.username if self.user else (self.identifier_entered or "Unknown")
+        return f"[{self.resulting_action}] {target} ({self.ip_address}) - {self.failure_stage}"
+
+
+# 22. Cached IP Reputation Lookup (24h PostgreSQL Cache for VPN / Proxy / Tor Blocking)
+class IPReputationCache(models.Model):
+    ip_address = models.GenericIPAddressField(unique=True, db_index=True)
+    is_vpn_or_proxy = models.BooleanField(default=False)
+    provider_type = models.CharField(max_length=60, blank=True, null=True)
+    country_code = models.CharField(max_length=10, blank=True, null=True)
+    checked_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-checked_at']
+        verbose_name = "IP Reputation Cache"
+        verbose_name_plural = "IP Reputation Caches"
+
+    def __str__(self):
+        flag = "VPN/PROXY" if self.is_vpn_or_proxy else "CLEAN"
+        return f"{self.ip_address} [{flag} - {self.provider_type}]"

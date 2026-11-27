@@ -539,6 +539,16 @@
       </div>
       <div class="nav-tile-label">Support Inquiries</div>
     </button>
+
+    <button type="button" class="nav-tile-btn" onclick="switchDashboardTab('tab-security-lockouts', this)">
+      <div class="nav-tile-top">
+        <span class="nav-tile-icon">🔒</span>
+        <span class="nav-tile-badge" style="{% if locked_users_count or locked_devices_count %}background: #FEE2E2; color: #DC2626; border-color: #FCA5A5;{% endif %}">
+          {{ locked_users_count|default:0 }} Locked
+        </span>
+      </div>
+      <div class="nav-tile-label">Login Lockouts &amp; VPN</div>
+    </button>
   </div>
 
   <!-- PANE 1: OVERVIEW & METRICS -->
@@ -1686,6 +1696,189 @@
           <button type="button" class="btn-page btn-prev">‹ Previous</button>
           <button type="button" class="btn-page btn-next">Next ›</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PANE 7: DEVELOPER LOGIN LOCKOUTS & VPN SHIELD -->
+  <div id="tab-security-lockouts" class="tab-pane">
+    <!-- VPN Master Switch -->
+    <div class="panel-card" style="margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; background: #0A192F; color: #ffffff; border: 1.5px solid #06B6D4;">
+      <div>
+        <div style="font-size: 0.72rem; font-weight: 800; color: #38BDF8; text-transform: uppercase; letter-spacing: 0.6px;">Lead Developer Security Control</div>
+        <h3 style="margin: 4px 0 2px; font-size: 1.1rem; font-weight: 900; color: #ffffff;">VPN, Proxy &amp; Tor Blocker (Signup, Login &amp; Discovery)</h3>
+        <div style="font-size: 0.8rem; color: #94A3B8;">
+          Status: {% if platform_config.security_block_vpn_enabled %}<strong style="color: #34D399;">● ACTIVE — Blocking VPNs &amp; Proxies</strong>{% else %}<strong style="color: #F87171;">● DISABLED</strong>{% endif %}
+        </div>
+      </div>
+      <form method="POST" action="{% url 'vault:toggle_vpn_blocker' %}" style="margin: 0;">
+        {% csrf_token %}
+        <button type="submit" class="btn-action-sm" style="padding: 0.65rem 1.2rem; font-size: 0.82rem; font-weight: 800; background: {% if platform_config.security_block_vpn_enabled %}#DC2626{% else %}#059669{% endif %}; color: #ffffff; border: none;">
+          {% if platform_config.security_block_vpn_enabled %}Disable VPN Blocker{% else %}Enable VPN Blocker{% endif %}
+        </button>
+      </form>
+    </div>
+
+    <!-- Locked Policyholder Accounts -->
+    <div class="panel-card" style="margin-bottom: 1.25rem;">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Locked Policyholder Accounts (Developer-Only Release)</h2>
+          <div style="font-size: 0.8rem; color: #64748B;">Releasing an account resets strikes to 0 (fresh slate) and emails the policyholder automatically.</div>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Policyholder</th>
+              <th>Lock State</th>
+              <th>Device Match</th>
+              <th>Last Failed IP</th>
+              <th>Lockout Reason</th>
+              <th>Developer Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for u in locked_users %}
+              <tr>
+                <td>
+                  <div style="font-weight: 800;">{{ u.get_full_name|default:u.username }}</div>
+                  <div style="font-size: 0.74rem; color: #64748B;">@{{ u.username }} • {{ u.email|default:"No Email" }}</div>
+                </td>
+                <td>
+                  {% if u.is_permanently_locked or u.lockout_strikes >= 2 %}
+                    <span class="badge-status badge-danger">⛔ Permanent Lock (Strike 2)</span>
+                  {% elif u.login_locked_until %}
+                    <span class="badge-status badge-warning">🔒 24h Lock (Until {{ u.login_locked_until|date:"M d H:i" }})</span>
+                  {% else %}
+                    <span class="badge-status badge-warning">⚠️ Probation Active</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if u.last_known_device_hash and u.last_failed_device_hash == u.last_known_device_hash %}
+                    <span class="badge-status badge-success">✓ Known Device (Likely Owner)</span>
+                  {% else %}
+                    <span class="badge-status badge-danger">⚠️ Unknown Device (Verify Carefully)</span>
+                  {% endif %}
+                </td>
+                <td style="font-family: monospace;">{{ u.last_failed_ip|default:"--" }}</td>
+                <td style="max-width: 260px; font-size: 0.76rem; color: #475569;">{{ u.lockout_reason|default:"5 consecutive failed attempts" }}</td>
+                <td>
+                  <form method="POST" action="{% url 'vault:developer_unlock_account' u.id %}" style="margin: 0;">
+                    {% csrf_token %}
+                    <button type="submit" class="btn-action-sm" style="background: #059669; border-color: #059669; color: #ffffff; font-weight: 800; padding: 5px 10px;">
+                      🔓 Release (Fresh Slate)
+                    </button>
+                  </form>
+                </td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="6" style="text-align: center; color: #94A3B8; padding: 1.75rem;">No locked policyholder accounts.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Locked Devices / Random Gibberish Attempts -->
+    <div class="panel-card" style="margin-bottom: 1.25rem;">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Locked Devices &amp; IPs (Including Random / Non-Existent Login Attempts)</h2>
+          <div style="font-size: 0.8rem; color: #64748B;">Gibberish usernames lock only the attacker's device/IP without affecting real policyholders.</div>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>IP Address</th>
+              <th>Device Hash</th>
+              <th>Last Identifier Typed</th>
+              <th>State</th>
+              <th>Updated</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for dev in locked_devices %}
+              <tr>
+                <td style="font-family: monospace; font-weight: 700;">{{ dev.ip_address|default:"--" }}</td>
+                <td style="font-family: monospace; color: #0284C7;">{{ dev.device_hash|slice:":12" }}…</td>
+                <td style="font-family: monospace;">{{ dev.last_target_identifier|default:"--" }}</td>
+                <td>
+                  {% if dev.is_permanently_locked %}
+                    <span class="badge-status badge-danger">⛔ Permanent</span>
+                  {% elif dev.locked_until %}
+                    <span class="badge-status badge-warning">🔒 24h Lock ({{ dev.failed_attempts }} fails)</span>
+                  {% else %}
+                    <span class="badge-status badge-warning">⚠️ Probation</span>
+                  {% endif %}
+                </td>
+                <td style="font-family: monospace; font-size: 0.75rem; color: #64748B;">{{ dev.updated_at|date:"Y-m-d H:i" }}</td>
+                <td>
+                  <form method="POST" action="{% url 'vault:developer_unlock_device' dev.id %}" style="margin: 0;">
+                    {% csrf_token %}
+                    <button type="submit" class="btn-action-sm" style="background: #0284C7; border-color: #0284C7; color: #ffffff; font-weight: 800;">
+                      🔓 Unblock Device
+                    </button>
+                  </form>
+                </td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="6" style="text-align: center; color: #94A3B8; padding: 1.75rem;">No locked devices or IPs.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Forensic Login Failure Feed -->
+    <div class="panel-card">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Forensic Failed Login Feed</h2>
+          <div style="font-size: 0.8rem; color: #64748B;">Compare known devices against strangers before releasing any locked account.</div>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Target / Typed</th>
+              <th>Stage</th>
+              <th>Device Trust</th>
+              <th>Result</th>
+              <th>IP Address</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for lg in recent_login_logs %}
+              <tr>
+                <td style="font-family: monospace; font-size: 0.75rem; color: #64748B;">{{ lg.created_at|date:"Y-m-d H:i" }}</td>
+                <td>
+                  {% if lg.user %}<strong>@{{ lg.user.username }}</strong>{% else %}<span style="color: #64748B;">(Fake) {{ lg.identifier_entered }}</span>{% endif %}
+                </td>
+                <td>{{ lg.failure_stage }}</td>
+                <td>
+                  {% if not lg.user %}
+                    <span class="badge-status badge-warning">Gibberish / Non-Existent</span>
+                  {% elif lg.is_known_device %}
+                    <span class="badge-status badge-success">✓ Known Device</span>
+                  {% else %}
+                    <span class="badge-status badge-danger">⚠️ Stranger Device</span>
+                  {% endif %}
+                </td>
+                <td><span class="badge-status {% if 'LOCKED' in lg.resulting_action %}badge-danger{% else %}badge-warning{% endif %}">{{ lg.resulting_action }}</span></td>
+                <td style="font-family: monospace;">{{ lg.ip_address|default:"--" }}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="6" style="text-align: center; color: #94A3B8; padding: 1.75rem;">No failed login events logged yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
       </div>
     </div>
   </div>
