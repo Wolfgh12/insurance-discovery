@@ -125,6 +125,11 @@ class CustomUser(AbstractUser):
     last_known_ip = models.GenericIPAddressField(blank=True, null=True)
     last_failed_device_hash = models.CharField(max_length=64, blank=True, null=True)
     last_failed_ip = models.GenericIPAddressField(blank=True, null=True)
+    last_failed_attempt_at = models.DateTimeField(
+        blank=True,
+        null=True,
+        help_text="Timestamp of the last failed attempt (used for 1-hour auto-refresh on attempts 1-4)."
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -1790,6 +1795,7 @@ class DeviceLockout(models.Model):
     user_agent = models.TextField(blank=True, null=True)
     last_target_identifier = models.CharField(max_length=150, blank=True, null=True)
     failed_attempts = models.PositiveSmallIntegerField(default=0)
+    last_failed_attempt_at = models.DateTimeField(blank=True, null=True)
     lockout_strikes = models.PositiveSmallIntegerField(default=0)
     locked_until = models.DateTimeField(blank=True, null=True)
     is_permanently_locked = models.BooleanField(default=False, db_index=True)

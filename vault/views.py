@@ -1532,12 +1532,21 @@ def login_view(request):
         messages.success(request, f"Welcome back, {target_user.first_name or target_user.username}!")
         return redirect(next_url)
 
+    attempt_warning = None
+    if not device_lock_state.get('in_probation') and 0 < device_lock_state.get('failed_attempts', 0) < 5:
+        attempt_warning = {
+            'failed': device_lock_state['failed_attempts'],
+            'remaining': device_lock_state['remaining_attempts'],
+            'refresh_minutes': device_lock_state.get('refresh_minutes_remaining', 60),
+        }
+
     if request.method == 'GET':
         request.session.pop('login_security_challenge', None)
         request.session.pop('login_pending_user_id', None)
         return render(request, 'registration/login.html', {
             'next': next_url,
             'probation_warning': device_lock_state.get('in_probation', False),
+            'attempt_warning': attempt_warning,
         })
 
     action = request.POST.get('action')
@@ -1588,11 +1597,16 @@ def login_view(request):
             rem = outcome['remaining']
             messages.error(
                 request,
-                f"Incorrect security answer. {rem} attempt{'s' if rem != 1 else ''} remaining before 24-hour security lockout."
+                f"Incorrect security answer. {rem} attempt{'s' if rem != 1 else ''} remaining. Please wait at least 1 hour before trying again so your attempts refresh — 5 failed tries within the same hour will lock your ibox for 24 hours."
             )
             return render(request, 'registration/login.html', {
                 'challenge_required': True,
                 'challenge_question': question_prompt,
+                'attempt_warning': {
+                    'failed': 5 - rem,
+                    'remaining': rem,
+                    'refresh_minutes': outcome.get('refresh_minutes_remaining', 60),
+                },
                 'next': next_destination,
             })
 
@@ -1720,7 +1734,7 @@ def login_view(request):
     remaining = outcome['remaining']
     messages.error(
         request,
-        f"Invalid username or password. {remaining} attempt{'s' if remaining != 1 else ''} remaining before 24-hour security lockout."
+        f"Invalid username or password. {remaining} attempt{'s' if remaining != 1 else ''} remaining. Please wait at least 1 hour before trying again so your attempts refresh — continuous failed tries (5 within the same hour) will lock your ibox for 24 hours."
     )
     return redirect(login_fail_url)
 

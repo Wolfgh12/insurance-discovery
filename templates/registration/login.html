@@ -361,6 +361,16 @@
           <span>⚠️</span>
           <span><strong>Security Probation Active:</strong> Your 24-hour lock recently ended. Answer carefully—any single incorrect entry will trigger a permanent lock.</span>
         </div>
+      {% elif attempt_warning %}
+        <div class="auth-error-banner" style="background: #FFFBEB; border: 1.5px solid #F59E0B; color: #92400E; flex-direction: column; align-items: flex-start; gap: 4px;">
+          <div style="font-weight: 900; display: flex; align-items: center; gap: 6px;">
+            <span>⏳</span>
+            <span>{{ attempt_warning.remaining }} Attempt{{ attempt_warning.remaining|pluralize }} Remaining (Refreshes in ~{{ attempt_warning.refresh_minutes }} min)</span>
+          </div>
+          <div style="font-size: 0.78rem; line-height: 1.45;">
+            We recommend waiting at least <strong>1 hour</strong> before trying again so your attempts refresh automatically. Continuous failed attempts (<strong>5 tries within the same hour</strong>) will lock your ibox for 24 hours.
+          </div>
+        </div>
       {% endif %}
       <!-- Stage 3: Single Random Security Question Challenge -->
       <div class="challenge-card-box">
@@ -410,6 +420,16 @@
         <div class="auth-error-banner" style="background: #FEF3C7; border: 1.5px solid #F59E0B; color: #92400E;">
           <span>⚠️</span>
           <span><strong>Security Probation Active:</strong> Your 24-hour lock has ended. Enter your details carefully—even 1 wrong attempt will permanently lock access pending Developer release.</span>
+        </div>
+      {% elif attempt_warning %}
+        <div class="auth-error-banner" style="background: #FFFBEB; border: 1.5px solid #F59E0B; color: #92400E; flex-direction: column; align-items: flex-start; gap: 4px;">
+          <div style="font-weight: 900; display: flex; align-items: center; gap: 6px;">
+            <span>⏳</span>
+            <span>{{ attempt_warning.remaining }} Attempt{{ attempt_warning.remaining|pluralize }} Remaining (Refreshes in ~{{ attempt_warning.refresh_minutes }} min)</span>
+          </div>
+          <div style="font-size: 0.78rem; line-height: 1.45;">
+            Please wait at least <strong>1 hour</strong> before trying again so your sign-in attempts refresh automatically. Continuous trying and failing (<strong>5 failed tries within the same hour</strong>) will lock your ibox for 24 hours.
+          </div>
         </div>
       {% endif %}
       <!-- Stage 1: Standard Username & Password Entry -->
@@ -462,6 +482,10 @@
         </div>
 
         <button type="submit" class="btn-auth-submit">Unlock My Vault ⚡</button>
+
+        <div style="margin-top: 0.85rem; padding: 0.65rem 0.85rem; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; font-size: 0.74rem; color: #475569; line-height: 1.45; text-align: center;">
+          🛡️ <strong>Security Rule:</strong> 5 failed attempts within 1 hour locks your ibox for 24 hours. After any failed try, wait at least <strong>1 hour</strong> for your attempts to refresh.
+        </div>
       </form>
 
       <div class="auth-footer-help">
