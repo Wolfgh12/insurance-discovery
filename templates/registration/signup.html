@@ -528,9 +528,25 @@
       </div>
     </div>
 
-    {% if form.non_field_errors %}
-      <div style="background: #FEF2F2; border: 1.5px solid #FCA5A5; color: #991B1B; padding: 0.85rem 1rem; border-radius: 12px; font-size: 0.82rem; font-weight: 700; margin-bottom: 1.25rem;">
-        {{ form.non_field_errors }}
+    {% if signup_errors or form.errors %}
+      <div id="signup-error-summary" style="background: #FEF2F2; border: 2px solid #DC2626; border-left: 6px solid #DC2626; color: #991B1B; padding: 1rem 1.15rem; border-radius: 14px; font-size: 0.84rem; margin-bottom: 1.35rem; box-shadow: 0 8px 22px rgba(220, 38, 38, 0.14);">
+        <div style="font-weight: 900; font-size: 0.92rem; color: #7F1D1D; margin-bottom: 0.45rem; display: flex; align-items: center; gap: 6px;">
+          <span>⚠️</span>
+          <span>Registration Could Not Be Completed — Please Fix Below:</span>
+        </div>
+        <ul style="margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 5px; font-weight: 700; line-height: 1.45;">
+          {% if signup_errors %}
+            {% for err in signup_errors %}
+              <li>{{ err }}</li>
+            {% endfor %}
+          {% else %}
+            {% for field, errs in form.errors.items %}
+              {% for err in errs %}
+                <li>{{ err }}</li>
+              {% endfor %}
+            {% endfor %}
+          {% endif %}
+        </ul>
       </div>
     {% endif %}
 
@@ -580,14 +596,14 @@
       <div class="form-group">
         <label class="form-label">Account Verification & Activation Method <span style="color: #DC2626;">*</span></label>
         <div class="verification-options-grid">
-          <label class="verification-card-label selected" id="label-method-questions">
-            <input type="radio" name="verification_method" value="QUESTIONS" checked>
+          <label class="verification-card-label {% if form.verification_method.value != 'EMAIL' %}selected{% endif %}" id="label-method-questions">
+            <input type="radio" name="verification_method" value="QUESTIONS" {% if form.verification_method.value != 'EMAIL' %}checked{% endif %}>
             <div class="verification-title">⚡ Instant Security Keys</div>
             <div class="verification-desc">Answer {{ form.required_questions_count|default:20 }} statutory recovery questions now for immediate, unblocked ibox activation.</div>
           </label>
 
-          <label class="verification-card-label" id="label-method-email">
-            <input type="radio" name="verification_method" value="EMAIL">
+          <label class="verification-card-label {% if form.verification_method.value == 'EMAIL' %}selected{% endif %}" id="label-method-email">
+            <input type="radio" name="verification_method" value="EMAIL" {% if form.verification_method.value == 'EMAIL' %}checked{% endif %}>
             <div class="verification-title">✉️ Email Confirmation Link</div>
             <div class="verification-desc">Receive an activation email link first; set up security questions upon confirmation.</div>
           </label>
@@ -618,7 +634,7 @@
       <div class="form-group">
         <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.35rem;">
           <label class="form-label" style="margin-bottom: 0;">Password <span style="color: #DC2626;">*</span></label>
-          <span style="font-size: 0.72rem; color: #64748B; font-weight: 700;">Min. 8 characters</span>
+          <span style="font-size: 0.72rem; color: #64748B; font-weight: 700;">Min. 10 characters</span>
         </div>
         <div class="password-field-wrapper">
           {{ form.password1 }}
@@ -953,8 +969,8 @@
         const p1 = document.querySelector('input[name="password1"]');
         const p2 = document.querySelector('input[name="password2"]');
 
-        if (p1 && p1.value.length < 8) {
-          alert(`Password too short (${p1.value.length} characters). Must be at least 8 characters.`);
+        if (p1 && p1.value.length < 10) {
+          alert(`Password too short (${p1.value.length} characters). Must be at least 10 characters.`);
           p1.focus();
           return;
         }
@@ -1162,6 +1178,59 @@
         masterForm.submit();
       });
     }
+
+    // Highlight every field with a backend validation error & scroll straight to summary
+    const errorSummary = document.getElementById('signup-error-summary');
+    if (errorSummary) {
+      document.querySelectorAll('.form-field-errors').forEach(errBox => {
+        if (errBox.textContent.trim().length > 0) {
+          const group = errBox.closest('.form-group');
+          const input = group ? group.querySelector('.auth-input') : null;
+          if (input) input.classList.add('field-invalid');
+        }
+      });
+      errorSummary.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    // Restore previously picked 20 security keys & answers after any validation bounce
+    const preservedEl = document.getElementById('preserved-sec-keys-data');
+    if (preservedEl) {
+      try {
+        const preserved = JSON.parse(preservedEl.textContent || '{}');
+        Object.keys(preserved).forEach(key => {
+          const match = key.match(/^(TIER_\d)_(\d)$/);
+          if (!match) return;
+          const tierCode = match[1];
+          const slotNum = match[2];
+          const entry = preserved[key];
+          if (entry.q && TIERED_QUESTIONS[tierCode]) {
+            const qObj = TIERED_QUESTIONS[tierCode].questions.find(q => String(q.id) === String(entry.q));
+            if (qObj) {
+              const hiddenInput = document.getElementById(`input-q-${tierCode}-${slotNum}`);
+              const tBtn = document.getElementById(`btn-trigger-${tierCode}-${slotNum}`);
+              const sLabel = document.getElementById(`slot-status-${tierCode}-${slotNum}`);
+              if (hiddenInput) hiddenInput.value = qObj.id;
+              if (tBtn) {
+                tBtn.classList.add('has-question');
+                tBtn.innerHTML = `<span class="trigger-prompt-text" style="color: #38BDF8;">✓ ${qObj.text}</span><span style="font-size: 0.8rem; color: #06B6D4;">✎ Change</span>`;
+              }
+              if (sLabel) {
+                sLabel.textContent = "Question Selected";
+                sLabel.style.color = "#34D399";
+              }
+            }
+          }
+          if (entry.a) {
+            const aInput = document.getElementById(`input-ans-${tierCode}-${slotNum}`);
+            if (aInput) aInput.value = entry.a;
+          }
+        });
+        updateModalProgress();
+      } catch (err) {}
+    }
+
+    updateProtocolUI();
   });
 </script>
+{{ preserved_sec_keys|json_script:"preserved-sec-keys-data" }}
 {% endblock %}  

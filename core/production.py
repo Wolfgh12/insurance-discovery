@@ -47,10 +47,10 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10 MB chunk in memory
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 1000            # Hash collision DoS mitigation
 
 # 3. Middleware Configuration (Inject WhiteNoise for Static File Serving)
+# Inserted at the top of MIDDLEWARE in production.py:
 MIDDLEWARE = list(MIDDLEWARE)
 if 'vault.canonical_middleware.CanonicalDomainMiddleware' not in MIDDLEWARE:
     MIDDLEWARE.insert(0, 'vault.canonical_middleware.CanonicalDomainMiddleware')
-if 'whitenoise.middleware.WhiteNoiseMiddleware' not in MIDDLEWARE:
     try:
         sec_index = MIDDLEWARE.index('django.middleware.security.SecurityMiddleware')
         MIDDLEWARE.insert(sec_index + 1, 'whitenoise.middleware.WhiteNoiseMiddleware')

@@ -46,6 +46,10 @@
   <link rel="stylesheet" href="{% static 'css/theme.css' %}?v=5.0">
   
   <style>
+    html {
+      font-size: {{ platform_config.ui_text_scale|default:'106%' }};
+    }
+
     :root {
       color-scheme: light;
       --safe-top: env(safe-area-inset-top, 0px);

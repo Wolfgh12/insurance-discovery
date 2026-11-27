@@ -60,6 +60,31 @@ class SignUpForm(UserCreationForm):
         }
 
     def __init__(self, *args, **kwargs):
+        # Map 4-tier x 5-slot modal inputs (question_TIER_1_1..4_5) to question_1..20 automatically
+        raw_data = args[0] if args else kwargs.get('data')
+        if raw_data is not None:
+            has_tiered_keys = any(
+                f'question_TIER_{t}_{s}' in raw_data or f'answer_TIER_{t}_{s}' in raw_data
+                for t in range(1, 5)
+                for s in range(1, 6)
+            )
+            if has_tiered_keys:
+                mutable_data = raw_data.copy()
+                idx = 1
+                for t in range(1, 5):
+                    for s in range(1, 6):
+                        q_val = (mutable_data.get(f'question_TIER_{t}_{s}') or '').strip()
+                        a_val = (mutable_data.get(f'answer_TIER_{t}_{s}') or '').strip()
+                        if q_val and not mutable_data.get(f'question_{idx}'):
+                            mutable_data[f'question_{idx}'] = q_val
+                        if a_val and not mutable_data.get(f'answer_{idx}'):
+                            mutable_data[f'answer_{idx}'] = a_val
+                        idx += 1
+                if args:
+                    args = (mutable_data,) + args[1:]
+                else:
+                    kwargs['data'] = mutable_data
+
         super().__init__(*args, **kwargs)
         if not SecurityQuestion.objects.exists():
             SecurityQuestion.seed_default_questions()
@@ -82,7 +107,7 @@ class SignUpForm(UserCreationForm):
             )
 
         core_fields = [
-            'username', 'first_name', 'last_name', 'email', 
+            'username', 'first_name', 'last_name', 'email',
             'phone_number', 'ghana_card_number', 'permanent_address', 'verification_method'
         ]
         for name in core_fields:
@@ -93,14 +118,14 @@ class SignUpForm(UserCreationForm):
         if 'password1' in self.fields:
             self.fields['password1'].widget.attrs.update({
                 'class': 'auth-input',
-                'placeholder': 'Create strong password (min 8 chars)',
-                'minlength': '8',
+                'placeholder': 'Create strong password (min 10 chars)',
+                'minlength': '10',
             })
         if 'password2' in self.fields:
             self.fields['password2'].widget.attrs.update({
                 'class': 'auth-input',
                 'placeholder': 'Confirm password',
-                'minlength': '8',
+                'minlength': '10',
             })
 
     @property
@@ -114,11 +139,17 @@ class SignUpForm(UserCreationForm):
             if q_name in self.fields and a_name in self.fields:
                 field_pairs.append({
                     'index': i,
-                    'section': ((i - 1) // 5) + 1,  # Groups questions into 4 sections (1-5, 6-10, 11-15, 16-20)
+                    'section': ((i - 1) // 5) + 1,
                     'question': self[q_name],
                     'answer': self[a_name],
                 })
         return field_pairs
+
+    def clean_username(self):
+        username = (self.cleaned_data.get('username') or '').strip()
+        if CustomUser.objects.filter(username__iexact=username).exists():
+            raise forms.ValidationError('This username is already taken in the system. Please choose a different username.')
+        return username
 
     def clean_email(self):
         email = self.cleaned_data.get('email')
@@ -130,9 +161,25 @@ class SignUpForm(UserCreationForm):
                 | Q(policies__claims__isnull=False)
             )
             if CustomUser.objects.filter(email__iexact=email).exclude(claimed_policyholder_q).exists():
-                raise forms.ValidationError('An active account with this email address already exists.')
+                raise forms.ValidationError('This email address is already registered to an active account. Please sign in or use a different email.')
             return email
         raise forms.ValidationError('A valid email address is required for vault billing and Paystack receipts.')
+
+    def clean_ghana_card_number(self):
+        card = (self.cleaned_data.get('ghana_card_number') or '').strip().upper()
+        digits = re.sub(r'\D', '', card)
+        if len(digits) != 10:
+            raise forms.ValidationError('Please enter a valid 10-digit Ghana Card ID (GHA-XXXXXXXXX-X).')
+
+        normalized = f'GHA-{digits[:9]}-{digits[9]}'
+        compact = f'GHA{digits}'
+        if CustomUser.objects.filter(
+            Q(ghana_card_number__iexact=normalized)
+            | Q(ghana_card_number__iexact=card)
+            | Q(ghana_card_number__iexact=compact)
+        ).exists():
+            raise forms.ValidationError('This Ghana Card ID is already registered in the system. Please sign in to your existing account or verify your ID.')
+        return normalized
 
     def clean_phone_number(self):
         phone = self.cleaned_data.get('phone_number', '').strip()
@@ -209,6 +256,8 @@ class SignUpForm(UserCreationForm):
             save_security_answers()
 
         return user
+
+
 class SecurityQuestionsSetupForm(forms.Form):
     """
     Mandatory dynamic setup form displayed after an unverified citizen clicks their email activation link.

@@ -1131,7 +1131,8 @@ def signup_view(request):
     """
     Citizen registration endpoint:
     Atomically creates the citizen account, saves the 20 security recovery keys,
-    and redirects cleanly to sign in.
+    and redirects cleanly to sign in. Surfaces clear field errors and preserves
+    security answers if any duplicate or validation error occurs.
     """
     if request.user.is_authenticated:
         if (
@@ -1143,9 +1144,21 @@ def signup_view(request):
         else:
             return redirect('vault:dashboard')
 
+    if not SecurityQuestion.objects.exists():
+        SecurityQuestion.seed_default_questions()
     tiered_pool = SecurityQuestion.get_tiered_pool()
 
+    signup_errors = []
+    preserved_sec_keys = {}
+
     if request.method == 'POST':
+        for t in range(1, 5):
+            for s in range(1, 6):
+                q_val = (request.POST.get(f'question_TIER_{t}_{s}') or '').strip()
+                a_val = (request.POST.get(f'answer_TIER_{t}_{s}') or '').strip()
+                if q_val or a_val:
+                    preserved_sec_keys[f'TIER_{t}_{s}'] = {'q': q_val, 'a': a_val}
+
         form = SignUpForm(request.POST)
         if form.is_valid():
             with transaction.atomic():
@@ -1198,12 +1211,40 @@ def signup_view(request):
                     f"ibox account created successfully, {user.first_name or user.username}! Please sign in to activate your ibox."
                 )
                 return redirect('vault:login')
+        else:
+            field_labels = {
+                'username': 'Username',
+                'first_name': 'First Name',
+                'last_name': 'Last Name',
+                'email': 'Email Address',
+                'phone_number': 'Phone Number',
+                'ghana_card_number': 'Ghana Card ID',
+                'permanent_address': 'Residential Address',
+                'password1': 'Password',
+                'password2': 'Confirm Password',
+                'verification_method': 'Verification Method',
+            }
+            missing_sec_keys = 0
+            for field_name, errors in form.errors.items():
+                if field_name.startswith(('question_', 'answer_')):
+                    missing_sec_keys += 1
+                    continue
+                label = field_labels.get(field_name, field_name.replace('_', ' ').title())
+                for err in errors:
+                    prefix = f"{label}: " if field_name != '__all__' else ""
+                    signup_errors.append(f"{prefix}{err}")
+            if missing_sec_keys > 0:
+                signup_errors.append(
+                    f"Security Questions: {missing_sec_keys} recovery key(s) were missing or incomplete. Please open the security keys modal and complete all 20."
+                )
     else:
         form = SignUpForm()
 
     platform_config = PlatformConfiguration.get_solo()
     context = {
         'form': form,
+        'signup_errors': signup_errors,
+        'preserved_sec_keys': preserved_sec_keys,
         'platform_config': platform_config,
         'tiered_pool': tiered_pool,
         'tiers': ['TIER_1', 'TIER_2', 'TIER_3', 'TIER_4'],
