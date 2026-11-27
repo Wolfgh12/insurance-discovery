@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+﻿{% extends 'base.html' %}
 {% load static %}
 
 {% block title %}InheritanceBox | Insurance & Estate Discovery ibox{% endblock %}
@@ -2779,15 +2779,17 @@
 
 <!-- Step 4: Credential Handover Overlay Modal -->
 <div id="credential-modal-backdrop" class="handover-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(2, 12, 27, 0.88); backdrop-filter: blur(8px); z-index: 99999; align-items: center; justify-content: center; padding: 1rem;">
-  <div class="handover-modal" style="background: #0B192C; border: 2px solid #06B6D4; border-radius: 20px; max-width: 480px; padding: 2rem; color: #ffffff; box-shadow: 0 25px 60px rgba(0,0,0,0.8);">
+  <div class="handover-modal" style="background: #0B192C; border: 2px solid #06B6D4; border-radius: 20px; max-width: 490px; padding: 2rem; color: #ffffff; box-shadow: 0 25px 60px rgba(0,0,0,0.8);">
     <div class="handover-header">
-      <span class="handover-badge" style="background: rgba(16, 185, 129, 0.2); border: 1px solid #10B981; color: #34D399; font-size: 0.75rem; font-weight: 800; padding: 4px 10px; border-radius: 6px;">🔐 Access Granted</span>
-      <h3 style="margin: 0.5rem 0 0.25rem; font-size: 1.25rem; font-weight: 900; color: #ffffff;">Claimant ibox Provisioned</h3>
-      <p style="margin: 0; font-size: 0.8rem; color: #94a3b8;">Save your dedicated credentials below to re-access this estate ibox anytime.</p>
+      <span class="handover-badge" style="background: rgba(245, 158, 11, 0.18); border: 1px solid #F59E0B; color: #FCD34D; font-size: 0.74rem; font-weight: 800; padding: 4px 10px; border-radius: 6px;">⏳ Keys Issued • Final Verification Hold</span>
+      <h3 style="margin: 0.55rem 0 0.3rem; font-size: 1.25rem; font-weight: 900; color: #ffffff;">Access Keys Provisioned</h3>
+      <p style="margin: 0; font-size: 0.82rem; color: #94a3b8; line-height: 1.5;">
+        Save your dedicated login keys below. Your submission passed initial checks and is now paused while our team reviews your details for final verification before releasing the estate records.
+      </p>
     </div>
 
     <div class="handover-body">
-      <div class="credential-box" style="background: rgba(255,255,255,0.04); border: 1px dashed rgba(6, 182, 212, 0.4); border-radius: 12px; padding: 1.25rem; margin: 1.5rem 0; display: flex; flex-direction: column; gap: 0.75rem;">
+      <div class="credential-box" style="background: rgba(255,255,255,0.04); border: 1px dashed rgba(6, 182, 212, 0.4); border-radius: 12px; padding: 1.25rem; margin: 1.35rem 0; display: flex; flex-direction: column; gap: 0.75rem;">
         <div style="display: flex; justify-content: space-between; align-items: center;">
           <span style="font-size: 0.8rem; color: #94A3B8; font-weight: 700;">Claimant Username:</span>
           <code id="handover-username" style="font-size: 0.95rem; color: #38BDF8; font-weight: 900; background: rgba(0,0,0,0.3); padding: 2px 8px; border-radius: 6px;">loading...</code>
@@ -2799,7 +2801,7 @@
       </div>
 
       <a id="handover-dashboard-link" href="#" class="btn-enter-vault" style="background: linear-gradient(135deg, #0284c7 0%, #06b6d4 100%); color: #ffffff; font-size: 0.95rem; font-weight: 900; text-decoration: none; text-align: center; display: block; padding: 1rem; border-radius: 12px;">
-        Access Private Estate Dashboard ➔
+        Open Private Vault Status ➔
       </a>
     </div>
   </div>

@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% block title %}Claimant Discovery Dossier | {{ policyholder.get_full_name|default:policyholder.username }} | LegacyTrace{% endblock %}
+{% block title %}{% if is_team_verified %}Claimant Discovery Dossier | {{ policyholder.get_full_name|default:policyholder.username }}{% else %}Final Verification In Progress{% endif %} | InheritanceBox{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -851,7 +851,97 @@
 
 {% block content %}
 <div class="claimant-dossier-wrapper">
+  {% if not is_team_verified %}
+    <!-- Team Final Verification Hold Screen (All Estate Details Strictly Locked) -->
+    <div class="top-action-bar">
+      <div class="status-badge" style="background: #FEF3C7; border-color: #FDE68A; color: #B45309;">
+        ⏳ Final Verification Checks In Progress
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button type="button" onclick="window.location.reload()" class="btn-bar-action">
+          🔄 Check Approval Status
+        </button>
+        <form method="POST" action="{% url 'vault:logout' %}" style="margin: 0; display: inline-flex;">
+          {% csrf_token %}
+          <button type="submit" class="btn-bar-action" style="color: #DC2626; border-color: #FECACA;">
+            Exit Vault 🔒
+          </button>
+        </form>
+      </div>
+    </div>
 
+    <div class="dossier-sheet" style="text-align: center; padding: clamp(2rem, 5vw, 3.25rem) clamp(1.5rem, 4vw, 2.75rem); border: 2px solid #FDE68A;">
+      <div style="width: 74px; height: 74px; margin: 0 auto 1.25rem; border-radius: 20px; background: #FFFBEB; border: 2px solid #F59E0B; display: flex; align-items: center; justify-content: center; font-size: 2.2rem; box-shadow: 0 10px 25px rgba(245, 158, 11, 0.16);">
+        🛡️
+      </div>
+
+      <div style="display: inline-flex; align-items: center; gap: 6px; background: #FEF3C7; border: 1px solid #F59E0B; color: #92400E; font-size: 0.74rem; font-weight: 900; padding: 4px 12px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 0.85rem;">
+        Access Keys Active • Vault Locked Pending Compliance Release
+      </div>
+
+      <h1 style="font-size: clamp(1.45rem, 3.5vw, 1.95rem); font-weight: 900; color: var(--navy-primary); margin: 0 0 0.65rem; letter-spacing: -0.4px;">
+        Final Verification Checks In Progress
+      </h1>
+
+      <p style="font-size: 0.94rem; color: var(--text-muted); max-width: 640px; margin: 0 auto 2rem; line-height: 1.65;">
+        We have received your submission and your access keys are active. We are currently pausing to carefully go through your information, biometric capture, and submitted records for <strong style="color: var(--navy-primary);">final verification checks</strong> before releasing the estate details to your vault.
+      </p>
+
+      <!-- 3-Step Hold Progress Stepper -->
+      <div class="claim-progress-box" style="text-align: left; max-width: 760px; margin: 0 auto 2rem; background: #F8FAFC;">
+        <div class="progress-stepper">
+          <div class="step-node completed">
+            <div class="step-bubble">✓</div>
+            <div class="step-title">1. Checks &amp; Payment Received</div>
+            <div class="step-desc">Identity, biometrics, and dossier intake logged securely.</div>
+          </div>
+          <div class="step-node active">
+            <div class="step-bubble">⏳</div>
+            <div class="step-title">2. Team Final Verification</div>
+            <div class="step-desc">Our compliance desk is auditing your submission before release.</div>
+          </div>
+          <div class="step-node">
+            <div class="step-bubble">🔒</div>
+            <div class="step-title">3. Estate Details Released</div>
+            <div class="step-desc">Policy records, insurer contacts, and files unlock here once approved.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Non-Sensitive Submission Summary -->
+      <div class="policy-meta-grid" style="max-width: 760px; margin: 0 auto 2rem; text-align: left;">
+        <div class="meta-tile">
+          <div class="meta-tile-label">Claimant Access ID</div>
+          <div class="meta-tile-val" style="font-family: monospace; color: var(--cyan-accent);">
+            {{ grant.claimant_username|default:request.user.username }}
+          </div>
+        </div>
+        <div class="meta-tile">
+          <div class="meta-tile-label">Submitted By</div>
+          <div class="meta-tile-val">{{ grant.claimant_name|default:"Verified Claimant" }}</div>
+        </div>
+        <div class="meta-tile">
+          <div class="meta-tile-label">Submission Reference</div>
+          <div class="meta-tile-val" style="font-family: monospace;">
+            {{ grant.reference|default:"Logged" }}
+          </div>
+        </div>
+      </div>
+
+      <div style="background: #F0F9FF; border: 1.5px solid #BAE6FD; border-radius: 14px; padding: 1rem 1.25rem; max-width: 760px; margin: 0 auto 1.75rem; text-align: left; font-size: 0.84rem; color: #0369A1; line-height: 1.55;">
+        <strong>What happens next?</strong> Keep your Claimant Username and Temporary Access Key safe. You may sign back in anytime via <strong>Private Dashboard</strong> or click <strong>Check Approval Status</strong> above—as soon as our team completes final checks and releases access, all verified records will appear here automatically. Need urgent assistance? <a href="{% url 'vault:contact' %}" style="color: #0284C7; font-weight: 800; text-decoration: underline;">Contact InheritanceBox Support</a>.
+      </div>
+
+      <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
+        <button type="button" onclick="window.location.reload()" class="btn-bar-action" style="background: linear-gradient(135deg, #0284C7 0%, #06B6D4 100%); color: #FFFFFF; border: none; padding: 0.75rem 1.5rem; font-weight: 800;">
+          🔄 Refresh Status
+        </button>
+        <a href="{% url 'vault:contact' %}" class="btn-bar-action" style="padding: 0.75rem 1.4rem;">
+          📞 Contact Support Desk
+        </a>
+      </div>
+    </div>
+  {% else %}
   <!-- Top Action Navigation -->
   <div class="top-action-bar">
     <div class="status-badge">

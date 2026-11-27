@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 from django.db.models import Q
+from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from .models import (
@@ -280,6 +281,8 @@ class EstateDocumentAdmin(admin.ModelAdmin):
 class ClaimantAccessGrantAdmin(admin.ModelAdmin):
     list_display = (
         "payment_reference",
+        "team_verification_badge",
+        "is_team_verified",
         "claimant_name",
         "relationship_to_deceased",
         "policyholder",
@@ -288,7 +291,8 @@ class ClaimantAccessGrantAdmin(admin.ModelAdmin):
         "unlocked_at",
         "vault_direct_link",
     )
-    list_filter = ("is_active", "unlocked_at")
+    list_editable = ("is_team_verified",)
+    list_filter = ("is_team_verified", "is_active", "unlocked_at")
     search_fields = (
         "payment_reference",
         "access_token",
@@ -297,9 +301,21 @@ class ClaimantAccessGrantAdmin(admin.ModelAdmin):
         "claimant_ghana_card",
         "policyholder__username",
     )
-    readonly_fields = ("access_token", "payment_reference", "unlocked_at", "vault_direct_link")
+    readonly_fields = ("access_token", "payment_reference", "unlocked_at", "verified_at", "verified_by", "vault_direct_link")
+    actions = ["approve_and_release_grants", "relock_grants_for_review"]
 
     fieldsets = (
+        (
+            "🛡️ Team Final Verification & Release Control",
+            {
+                "fields": (
+                    "is_team_verified",
+                    "verified_by",
+                    "verified_at",
+                ),
+                "description": "Estate records stay strictly locked behind a 'Final Verification Checks' screen until checked and saved here (or approved from Lead Admin).",
+            },
+        ),
         (
             "Claimant Identity Details",
             {
@@ -340,6 +356,26 @@ class ClaimantAccessGrantAdmin(admin.ModelAdmin):
         ),
     )
 
+    def team_verification_badge(self, obj):
+        if obj.is_team_verified:
+            return mark_safe(
+                '<span style="background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; padding: 3px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">✓ RELEASED</span>'
+            )
+        return mark_safe(
+            '<span style="background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; padding: 3px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">⏳ PENDING REVIEW</span>'
+        )
+    team_verification_badge.short_description = "Release State"
+
+    @admin.action(description="✅ Approve & Release Estate Details to Selected Claimants")
+    def approve_and_release_grants(self, request, queryset):
+        rows = queryset.update(is_team_verified=True, verified_at=timezone.now(), verified_by=request.user)
+        self.message_user(request, f"{rows} claimant dossier(s) verified and released.")
+
+    @admin.action(description="🔒 Re-Lock Selected Dossiers (Pending Team Review)")
+    def relock_grants_for_review(self, request, queryset):
+        rows = queryset.update(is_team_verified=False, verified_at=None, verified_by=None)
+        self.message_user(request, f"{rows} claimant dossier(s) placed back under Final Verification Hold.")
+
     def vault_direct_link(self, obj):
         if obj and obj.access_token:
             return format_html(
@@ -359,6 +395,13 @@ class ClaimantAccessGrantAdmin(admin.ModelAdmin):
 
         if not obj.access_token:
             obj.access_token = secrets.token_urlsafe(24)
+
+        if obj.is_team_verified and not obj.verified_at:
+            obj.verified_at = timezone.now()
+            obj.verified_by = request.user
+        elif not obj.is_team_verified:
+            obj.verified_at = None
+            obj.verified_by = None
 
         if not obj.claimant_user:
             clean_card = (obj.claimant_ghana_card or "").replace("-", "").replace(" ", "").upper()

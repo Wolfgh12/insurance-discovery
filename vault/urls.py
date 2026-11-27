@@ -51,6 +51,7 @@ urlpatterns = [
     path('portal/admin/dashboard/', views.staff_admin_dashboard_view, name='staff_admin_dashboard'),
     path('portal/claims/<int:claim_id>/update-status/', views.update_claim_status_view, name='update_claim_status'),
     path('portal/policies/<int:policy_id>/update-status/', views.update_policy_status_view, name='update_policy_status'),
+    path('portal/claimants/<int:grant_id>/toggle-verification/', views.toggle_claimant_grant_verification_view, name='toggle_claimant_grant_verification'),
     path('portal/audit-logs/<int:log_id>/delete/', views.delete_audit_log_view, name='delete_audit_log'),
     path('portal/inquiries/<int:inquiry_id>/update-status/', views.update_inquiry_status_view, name='update_inquiry_status'),
 ]

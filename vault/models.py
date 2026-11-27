@@ -667,6 +667,24 @@ class ClaimantAccessGrant(models.Model):
         default=True,
         help_text="Designates whether this claimant docket remains active and accessible."
     )
+    is_team_verified = models.BooleanField(
+        default=False,
+        verbose_name="Team Verified & Released",
+        help_text="Locked by default. Lead Admin or Django Admin must check this after final verification checks to release estate details to the claimant."
+    )
+    verified_at = models.DateTimeField(
+        blank=True,
+        null=True,
+        help_text="Timestamp when the compliance team approved and released the estate dossier."
+    )
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="approved_claimant_grants",
+        help_text="Administrator who approved and released estate access."
+    )
     unlocked_at = models.DateTimeField(auto_now_add=True)
 
     @property
@@ -697,7 +715,8 @@ class ClaimantAccessGrant(models.Model):
 
     def __str__(self):
         holder_name = self.policyholder.username if self.policyholder else "Unassigned"
-        return f"Grant {self.access_token[:8]}... - {holder_name} to {self.claimant_name or self.claimant_email or 'Claimant'}"
+        state = "RELEASED" if self.is_team_verified else "PENDING REVIEW"
+        return f"Grant {self.access_token[:8]}... [{state}] - {holder_name} to {self.claimant_name or self.claimant_email or 'Claimant'}"
 
 
 # 9. Security & Tamper-Proof Audit Logging (Next-of-Kin Forensic Trace, Biometric Capture & IP Logging)

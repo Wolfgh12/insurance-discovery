@@ -750,7 +750,9 @@ def check_claimant_match_view(request):
 def verify_unlock_view(request):
     """
     Verifies Paystack payment, enforces claim locking against duplicate unlocks,
-    captures claimant intake data, provisions credentials, and registers a grant.
+    captures claimant intake data, provisions login credentials, and places the
+    grant under mandatory Team Final Verification Hold (is_team_verified=False)
+    so zero estate details are exposed until Lead Admin or Django Admin approves.
     """
     if request.method != 'POST':
         return JsonResponse({'status': 'error', 'message': 'POST method required.'}, status=405)
@@ -778,7 +780,7 @@ def verify_unlock_view(request):
 
     with transaction.atomic():
         policy = get_object_or_404(
-            PolicyRecord.objects.select_for_update().select_related('policyholder', 'insurer'), 
+            PolicyRecord.objects.select_for_update().select_related('policyholder', 'insurer'),
             id=record_id
         )
 
@@ -828,7 +830,7 @@ def verify_unlock_view(request):
 
     with transaction.atomic():
         policy = get_object_or_404(
-            PolicyRecord.objects.select_for_update().select_related('policyholder', 'insurer'), 
+            PolicyRecord.objects.select_for_update().select_related('policyholder', 'insurer'),
             id=record_id
         )
 
@@ -884,6 +886,9 @@ def verify_unlock_view(request):
                 'death_certificate': cert_file,
                 'access_token': access_token,
                 'is_active': True,
+                'is_team_verified': False,
+                'verified_at': None,
+                'verified_by': None,
             },
         )
 
@@ -909,6 +914,7 @@ def verify_unlock_view(request):
 
     return JsonResponse({
         'status': 'success',
+        'is_team_verified': False,
         'access_token': access_token,
         'access_url': f"/claimant/vault/{access_token}/",
         'credentials': {
@@ -916,22 +922,6 @@ def verify_unlock_view(request):
             'temporary_password': temp_password,
             'is_existing_account': False,
             'claimant_email': claimant_email,
-        },
-        'unlocked_data': {
-            'insurer_name': policy.insurer.name,
-            'insurer_contact': policy.insurer.contact_email,
-            'claims_hotline': policy.insurer.claims_hotline,
-            'policy_number': policy.policy_number,
-            'policy_type': policy.get_policy_type_display(),
-            'policy_status': policy.get_policy_status_display(),
-            'sum_assured': float(policy.sum_assured or 0.0),
-            'total_premiums_paid': float(policy.total_premiums_paid or 0.0),
-            'policyholder_name': policyholder.get_full_name() or policyholder.username,
-            'ghana_card': policyholder.ghana_card_number or 'Not registered',
-            'assets_count': policyholder.assets.count(),
-            'documents_count': policyholder.estate_documents.count(),
-            'bank_accounts_count': policyholder.bank_accounts.count(),
-            'investments_count': policyholder.investments.count(),
         },
     })
 
@@ -1022,8 +1012,8 @@ def claimant_login_view(request):
 
 def claimant_vault_view(request, access_token):
     """
-    Dedicated read-only private dashboard presenting verified policy details,
-    the registered claimant intake dossier, digital wills, bank accounts, investments, and claims ledger.
+    Dedicated read-only private dashboard. Holds all sensitive estate records
+    strictly locked until Lead Admin or Django Admin sets is_team_verified=True.
     """
     grant_record = ClaimantAccessGrant.objects.filter(access_token=access_token, is_active=True).first()
     grant_data = request.session.get(f'claimant_vault_{access_token}')
@@ -1034,7 +1024,7 @@ def claimant_vault_view(request, access_token):
 
     if grant_record and not grant_record.is_active:
         messages.error(
-            request, 
+            request,
             "This estate docket has been formally closed or archived. Please contact support if you need assistance."
         )
         return redirect('vault:claimant_login')
@@ -1060,6 +1050,33 @@ def claimant_vault_view(request, access_token):
 
     if not request.user.is_authenticated and grant_record and grant_record.claimant_user:
         login(request, grant_record.claimant_user)
+
+    platform_config = PlatformConfiguration.get_solo()
+    is_team_verified = bool(grant_record and grant_record.is_team_verified)
+
+    # Hard Server-Side Hold: Zero sensitive estate details leave the server while pending review
+    if not is_team_verified:
+        context = {
+            'access_token': access_token,
+            'is_team_verified': False,
+            'grant': grant_dict,
+            'grant_record': grant_record,
+            'all_grants': [],
+            'total_unlocked_estates': 0,
+            'platform_config': platform_config,
+            'policyholder': None,
+            'policy': None,
+            'claims': [],
+            'claim_q': '',
+            'claim_status': '',
+            'emergency_contacts': [],
+            'assets': [],
+            'documents': [],
+            'bank_accounts': [],
+            'investments': [],
+            'audit_log': None,
+        }
+        return render(request, 'claimant_vault.html', context)
 
     policyholder_id = grant_dict['policyholder_id']
     policy_id = grant_dict['policy_id']
@@ -1098,15 +1115,15 @@ def claimant_vault_view(request, access_token):
     if claimant_owner:
         all_grants = ClaimantAccessGrant.objects.filter(
             claimant_user=claimant_owner,
-            is_active=True
+            is_active=True,
+            is_team_verified=True
         ).select_related('policy', 'policy__insurer', 'policyholder').order_by('-unlocked_at')
     else:
         all_grants = ClaimantAccessGrant.objects.filter(id=grant_record.id) if grant_record else ClaimantAccessGrant.objects.none()
 
-    platform_config = PlatformConfiguration.get_solo()
-
     context = {
         'access_token': access_token,
+        'is_team_verified': True,
         'grant': grant_dict,
         'grant_record': grant_record,
         'all_grants': all_grants,
@@ -1127,6 +1144,39 @@ def claimant_vault_view(request, access_token):
     return render(request, 'claimant_vault.html', context)
 
 
+@login_required
+@lead_admin_required
+def toggle_claimant_grant_verification_view(request, grant_id):
+    """
+    Lead Admin release switch: approves & releases locked estate details to a
+    verified claimant, or re-locks the dossier back into pending team review.
+    """
+    if request.method != 'POST':
+        return JsonResponse({'status': 'error', 'message': 'POST method required.'}, status=405)
+
+    grant = get_object_or_404(ClaimantAccessGrant, id=grant_id)
+    decision = (request.POST.get('decision') or 'approve').strip().lower()
+
+    if decision == 'approve':
+        grant.is_team_verified = True
+        grant.verified_at = timezone.now()
+        grant.verified_by = request.user
+        grant.save(update_fields=['is_team_verified', 'verified_at', 'verified_by'])
+        messages.success(
+            request,
+            f"Final verification approved: Estate details released to {grant.claimant_name or grant.payment_reference}."
+        )
+    else:
+        grant.is_team_verified = False
+        grant.verified_at = None
+        grant.verified_by = None
+        grant.save(update_fields=['is_team_verified', 'verified_at', 'verified_by'])
+        messages.warning(
+            request,
+            f"Vault access re-locked: {grant.claimant_name or grant.payment_reference} is back under Final Verification Hold."
+        )
+
+    return redirect(request.META.get('HTTP_REFERER', 'vault:lead_admin_dashboard')) 
 def signup_view(request):
     """
     Citizen registration endpoint:

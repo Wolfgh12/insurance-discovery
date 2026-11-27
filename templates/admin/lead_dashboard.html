@@ -1084,13 +1084,14 @@
           <thead>
             <tr>
               <th>Payment Reference</th>
+              <th>Team Release Control</th>
               <th>Claimant Name</th>
               <th>Stated Kinship</th>
               <th>Claimant Ghana Card</th>
               <th>Claimant Contact</th>
               <th>Target Policyholder</th>
               <th>Policy & Insurer</th>
-              <th>Unlocked Timestamp</th>
+              <th>Submitted At</th>
             </tr>
           </thead>
           <tbody id="claimants-grants-body">
@@ -1117,6 +1118,31 @@
                   >
                     🧾 {{ grant.payment_reference }}
                   </button>
+                </td>
+                <td>
+                  {% if grant.is_team_verified %}
+                    <div style="display: flex; flex-direction: column; gap: 5px; align-items: flex-start;">
+                      <span class="badge-status badge-success">✓ Details Released</span>
+                      <form method="POST" action="{% url 'vault:toggle_claimant_grant_verification' grant.id %}" style="margin: 0;">
+                        {% csrf_token %}
+                        <input type="hidden" name="decision" value="revoke">
+                        <button type="submit" class="btn-action-sm" style="background: #FEE2E2; border-color: #FECACA; color: #991B1B; font-size: 0.7rem; padding: 3px 8px;">
+                          🔒 Re-Lock
+                        </button>
+                      </form>
+                    </div>
+                  {% else %}
+                    <div style="display: flex; flex-direction: column; gap: 5px; align-items: flex-start;">
+                      <span class="badge-status badge-warning">⏳ Pending Team Check</span>
+                      <form method="POST" action="{% url 'vault:toggle_claimant_grant_verification' grant.id %}" style="margin: 0;">
+                        {% csrf_token %}
+                        <input type="hidden" name="decision" value="approve">
+                        <button type="submit" class="btn-action-sm" style="background: #059669; border-color: #059669; color: #ffffff; font-size: 0.72rem; font-weight: 800; padding: 4px 10px;">
+                          ✅ Approve &amp; Release
+                        </button>
+                      </form>
+                    </div>
+                  {% endif %}
                 </td>
                 <td>
                   <div style="font-weight: 800; color: #0F172A;">{{ grant.claimant_name }}</div>
@@ -1166,13 +1192,13 @@
               </tr>
             {% empty %}
               <tr>
-                <td colspan="8" style="text-align: center; color: #94A3B8; padding: 2rem;">No verified next-of-kin access grants on record.</td>
+                <td colspan="9" style="text-align: center; color: #94A3B8; padding: 2rem;">No verified next-of-kin access grants on record.</td>
               </tr>
             {% endfor %}
 
             <!-- Dynamic No-Match Row for Real-Time Search -->
             <tr id="claimants-no-match" style="display: none;">
-              <td colspan="8" style="text-align: center; padding: 2.5rem 1rem; background: #F8FAFC;">
+              <td colspan="9" style="text-align: center; padding: 2.5rem 1rem; background: #F8FAFC;">
                 <div style="font-size: 1.6rem; margin-bottom: 0.35rem;">🔎</div>
                 <div style="font-weight: 800; color: #0F172A; font-size: 0.95rem; margin-bottom: 0.25rem;">No Matching Access Grants Located</div>
                 <div id="claimants-no-match-detail" style="font-size: 0.8rem; color: #64748B;">No next-of-kin grants match your query. Verify the claimant details or target policyholder.</div>
