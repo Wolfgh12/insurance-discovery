@@ -13,9 +13,17 @@
     {{ lockout_state.reason }}
   </p>
 
-  <!-- Sealed Forensic Trace Strip -->
-  <div style="background: rgba(2, 6, 23, 0.82); border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 10px; padding: 0.7rem 0.9rem; margin-bottom: 1rem; text-align: left; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem; color: #E2E8F0; line-height: 1.65;">
-    <div><span style="color: #F87171; font-weight: 800;">● SEALED INCIDENT ID:</span> <strong>{{ lockout_state.incident_id|default:"IBOX-SEC-SEALED" }}</strong></div>
+  <!-- Sealed Forensic Trace Strip with One-Tap Copy -->
+  <div style="background: rgba(2, 6, 23, 0.82); border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 1rem; text-align: left; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem; color: #E2E8F0; line-height: 1.65;">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;">
+      <div>
+        <span style="color: #F87171; font-weight: 800;">● UNIQUE INCIDENT ID:</span>
+        <strong style="color: #FFFFFF; user-select: all;">{{ lockout_state.incident_id|default:"IBOX-SEC-SEALED" }}</strong>
+      </div>
+      <button type="button" class="js-copy-incident-btn" data-copy-code="{{ lockout_state.incident_id|default:'' }}" style="background: rgba(239, 68, 68, 0.22); border: 1px solid #EF4444; color: #FECACA; font-family: inherit; font-size: 0.68rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; cursor: pointer;">
+        📋 Copy ID
+      </button>
+    </div>
     {% if lockout_state.geo_location %}
       <div><span style="color: #38BDF8; font-weight: 800;">● TRACED REGION:</span> {{ lockout_state.geo_location }}</div>
     {% endif %}
@@ -29,7 +37,7 @@
       <div style="font-size: 0.68rem; font-weight: 800; color: #FCD34D; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 4px;">
         Restriction Countdown
       </div>
-      <div id="lockout-countdown-timer" data-seconds="{{ lockout_state.seconds_remaining }}" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.6rem; font-weight: 900; color: #FFFFFF; letter-spacing: 1.5px;">
+      <div id="lockout-countdown-timer" class="js-lockout-countdown" data-seconds="{{ lockout_state.seconds_remaining }}" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.6rem; font-weight: 900; color: #FFFFFF; letter-spacing: 1.5px;">
         00:00:00
       </div>
       <div style="font-size: 0.72rem; color: #FCA5A5; margin-top: 6px; font-weight: 700; line-height: 1.45;">
@@ -43,16 +51,15 @@
   {% endif %}
 
   {% if lockout_state.callback_submitted %}
-    <div style="background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.5); border-radius: 10px; padding: 0.7rem 0.9rem; margin-bottom: 1rem; font-size: 0.78rem; color: #A7F3D0; text-align: left; line-height: 1.45;">
-      <strong>✓ Contact Details Recorded:</strong> Your phone and email have been attached to Incident <strong>{{ lockout_state.incident_id }}</strong> for Security Desk review.
+    <div style="background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.5); border-radius: 10px; padding: 0.75rem 0.9rem; font-size: 0.78rem; color: #A7F3D0; text-align: left; line-height: 1.5;">
+      <strong>✓ Verification Contact Recorded:</strong> Your unique Incident ID <strong>{{ lockout_state.incident_id }}</strong>, phone number, and email have been logged for Security Desk review.
     </div>
   {% else %}
     <div style="background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.55); border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 0.8rem; font-size: 0.76rem; color: #FEF3C7; text-align: left; line-height: 1.5;">
-      <strong style="color: #FCD34D;">⚠️ Verification Contact Required:</strong> Provide your active phone number and email right now so our Security Desk can verify and assist you. <strong>If you do not provide these details, we cannot help you — access to this vault may remain permanently locked and may be revoked if no further action is taken.</strong>
+      <strong style="color: #FCD34D;">⚠️ Verification Contact Required:</strong> Provide your unique Incident ID, active phone number, and email right now so our Security Desk can verify and assist you. <strong>If you do not provide these details, we cannot help you — access to this vault may remain permanently locked and may be revoked if no further action is taken.</strong>
     </div>
-    <button type="button" id="btn-reopen-eyes-modal" style="width: 100%; background: linear-gradient(135deg, #DC2626 0%, #991B1B 100%); color: #FFFFFF; border: 1px solid #FCA5A5; border-radius: 11px; padding: 0.82rem 1rem; font-size: 0.84rem; font-weight: 900; cursor: pointer; margin-bottom: 0.75rem; box-shadow: 0 4px 16px rgba(220, 38, 38, 0.35);">
-      👁️ Submit Phone &amp; Email Now (Avoid Permanent Lock / Revocation)
+    <button type="button" id="btn-reopen-eyes-modal" style="width: 100%; background: linear-gradient(135deg, #DC2626 0%, #991B1B 100%); color: #FFFFFF; border: 1px solid #FCA5A5; border-radius: 11px; padding: 0.82rem 1rem; font-size: 0.84rem; font-weight: 900; cursor: pointer; box-shadow: 0 4px 16px rgba(220, 38, 38, 0.35);">
+      👁️ Open Mandatory Security Form Now
     </button>
   {% endif %}
-
 </div>

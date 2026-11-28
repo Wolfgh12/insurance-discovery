@@ -36,6 +36,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'vault.middleware.AccountClearanceMiddleware',
     'vault.inactivity_middleware.InactivityLogoutMiddleware',
+    'vault.lockout_middleware.LockoutTrapMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]

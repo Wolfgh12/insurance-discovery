@@ -52,9 +52,19 @@ def is_master_key_holder(user):
 
 
 def generate_incident_id():
+    """Generates a cryptographically unique Incident ID verified across all security tables."""
     year = timezone.now().strftime("%Y")
-    token = secrets.token_hex(3).upper()
-    return f"IBOX-SEC-{year}-{token}"
+    for _ in range(25):
+        token = secrets.token_hex(4).upper()
+        candidate = f"IBOX-SEC-{year}-{token}"
+        exists = (
+            DeviceLockout.objects.filter(incident_id=candidate).exists()
+            or LoginSecurityLog.objects.filter(incident_id=candidate).exists()
+            or ContactInquiry.objects.filter(incident_id=candidate).exists()
+        )
+        if not exists:
+            return candidate
+    return f"IBOX-SEC-{year}-{secrets.token_hex(6).upper()}"
 
 
 def get_real_client_ip(request):

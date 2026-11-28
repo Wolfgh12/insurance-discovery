@@ -17,16 +17,23 @@
     display: none;
     position: fixed;
     inset: 0;
-    background: rgba(2, 6, 23, 0.88);
-    backdrop-filter: blur(8px);
+    background: rgba(2, 6, 23, 0.92);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     z-index: 99999;
     align-items: center;
     justify-content: center;
     padding: 1rem;
+    opacity: 1;
+    transition: opacity 0.45s ease;
     animation: eyesFadeIn 0.28s ease forwards;
   }
   .eyes-modal-backdrop.active {
     display: flex;
+  }
+  .eyes-modal-backdrop.closing-naturally {
+    opacity: 0;
+    pointer-events: none;
   }
   @keyframes eyesFadeIn {
     from { opacity: 0; }
@@ -37,13 +44,13 @@
     background: radial-gradient(circle at top, #180A12 0%, #070F1E 58%, #040812 100%);
     border: 1.5px solid #EF4444;
     border-radius: 22px;
-    max-width: 470px;
+    max-width: 480px;
     width: 100%;
-    padding: 1.85rem 1.75rem 1.6rem;
+    padding: 1.65rem 1.6rem 1.5rem;
     color: #FFFFFF;
-    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.85), 0 0 40px rgba(239, 68, 68, 0.28);
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.88), 0 0 42px rgba(239, 68, 68, 0.3);
     position: relative;
-    max-height: 92vh;
+    max-height: 94vh;
     overflow-y: auto;
     box-sizing: border-box;
     text-align: center;
@@ -54,8 +61,8 @@
     align-items: center;
     justify-content: center;
     gap: 26px;
-    margin: 0.25rem auto 1.1rem;
-    padding: 0.95rem 1.25rem;
+    margin: 0.2rem auto 0.95rem;
+    padding: 0.85rem 1.2rem;
     background: rgba(15, 23, 42, 0.65);
     border: 1px solid rgba(239, 68, 68, 0.35);
     border-radius: 16px;
@@ -140,13 +147,39 @@
     88% { transform: translate(-50%, -44%); }
   }
 
+  .eyes-copy-strip {
+    background: rgba(220, 38, 38, 0.16);
+    border: 1.5px dashed #EF4444;
+    border-radius: 12px;
+    padding: 0.65rem 0.85rem;
+    margin-bottom: 0.85rem;
+    text-align: center;
+  }
+
+  .eyes-copy-btn {
+    background: linear-gradient(135deg, #DC2626 0%, #EF4444 100%);
+    color: #FFFFFF;
+    border: 1px solid #FCA5A5;
+    border-radius: 8px;
+    padding: 0.42rem 0.8rem;
+    font-size: 0.74rem;
+    font-weight: 900;
+    cursor: pointer;
+    transition: transform 0.15s ease, background 0.15s ease;
+    white-space: nowrap;
+  }
+
+  .eyes-copy-btn:hover {
+    transform: translateY(-1px);
+  }
+
   .eyes-input {
     width: 100%;
     box-sizing: border-box;
     padding: 0.78rem 0.95rem;
     border-radius: 10px;
     border: 1.5px solid rgba(6, 182, 212, 0.4);
-    background: rgba(15, 23, 42, 0.85);
+    background: rgba(15, 23, 42, 0.9);
     color: #FFFFFF;
     font-size: 0.9rem;
     outline: none;
@@ -176,7 +209,12 @@
 </div>
 
 {% if lockout_state and lockout_state.locked %}
-<div id="we-are-seeing-you-modal" class="eyes-modal-backdrop" data-auto-open="{% if not lockout_state.callback_submitted %}1{% else %}0{% endif %}">
+<div
+  id="we-are-seeing-you-modal"
+  class="eyes-modal-backdrop"
+  data-auto-open="{% if not lockout_state.callback_submitted %}1{% else %}0{% endif %}"
+  data-forced-trap="{% if not lockout_state.callback_submitted %}1{% else %}0{% endif %}"
+>
   <div class="eyes-modal-card">
     {% if lockout_state.callback_submitted %}
     <button type="button" id="btn-close-eyes-modal" aria-label="Close notice" style="position: absolute; top: 14px; right: 16px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); color: #CBD5E1; width: 32px; height: 32px; border-radius: 8px; cursor: pointer; font-weight: 900;">
@@ -184,8 +222,17 @@
     </button>
     {% endif %}
 
-    <div style="display: inline-block; background: rgba(239, 68, 68, 0.22); border: 1px solid #EF4444; color: #FCA5A5; font-size: 0.68rem; font-weight: 900; padding: 4px 10px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 0.75rem;">
-      ● LIVE SECURITY TRACE • {{ lockout_state.incident_id|default:"SEALED" }}
+    <!-- Unique Copyable Incident ID Banner -->
+    <div class="eyes-copy-strip">
+      <div style="font-size: 0.65rem; font-weight: 900; color: #FCD34D; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 5px;">
+        ⬇️ COPY THIS UNIQUE SECURITY INCIDENT ID &amp; PASTE IT BELOW ⬇️
+      </div>
+      <div style="display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;">
+        <code id="eyes-live-incident-code" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.98rem; font-weight: 900; color: #FFFFFF; background: rgba(2, 6, 23, 0.85); border: 1px solid rgba(239, 68, 68, 0.6); padding: 0.35rem 0.7rem; border-radius: 8px; letter-spacing: 1px; user-select: all;">{{ lockout_state.incident_id|default:"IBOX-SEC-SEALED" }}</code>
+        <button type="button" id="btn-copy-incident-id" class="eyes-copy-btn js-copy-incident-btn" data-copy-code="{{ lockout_state.incident_id|default:'' }}">
+          📋 Copy Code
+        </button>
+      </div>
     </div>
 
     <!-- Two Animated Blinking Eyes -->
@@ -202,33 +249,52 @@
       </div>
     </div>
 
-    <h2 style="margin: 0 0 0.45rem; font-size: 1.45rem; font-weight: 900; letter-spacing: -0.4px; color: #FFFFFF;">
+    <h2 style="margin: 0 0 0.4rem; font-size: 1.42rem; font-weight: 900; letter-spacing: -0.4px; color: #FFFFFF;">
       We Are Seeing You.
     </h2>
 
-    <p style="margin: 0 0 0.9rem; font-size: 0.82rem; color: #CBD5E1; line-height: 1.55;">
-      <strong>InheritanceBox is a real, live production national estate system</strong> — not a toy, prototype, or testing playground. Every failed sign-in attempt is actively monitored, network-traced, and sealed for security enforcement under the Cybersecurity Act, 2020 (Act 1038).
+    <p style="margin: 0 0 0.8rem; font-size: 0.81rem; color: #CBD5E1; line-height: 1.5;">
+      <strong>InheritanceBox is a real, live production national estate system</strong> — not a toy, prototype, or testing playground. Every failed sign-in attempt is actively monitored, network-traced, and sealed under Ghana's Cybersecurity Act, 2020 (Act 1038).
     </p>
 
+    <!-- Live Lockout Countdown Timer Inside the Blinking-Eyes Modal -->
+    {% if not lockout_state.permanent and lockout_state.seconds_remaining %}
+      <div style="background: rgba(15, 23, 42, 0.9); border: 1.5px solid rgba(245, 158, 11, 0.6); border-radius: 12px; padding: 0.65rem 0.9rem; margin-bottom: 0.8rem;">
+        <div style="font-size: 0.65rem; font-weight: 900; color: #FCD34D; text-transform: uppercase; letter-spacing: 0.7px; margin-bottom: 2px;">
+          ⏱️ Security Lock Countdown
+        </div>
+        <div id="eyes-modal-countdown" class="js-lockout-countdown" data-seconds="{{ lockout_state.seconds_remaining }}" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.45rem; font-weight: 900; color: #FFFFFF; letter-spacing: 1.5px;">
+          00:00:00
+        </div>
+        <div style="font-size: 0.69rem; color: #94A3B8; margin-top: 2px;">
+          This lock and notice clear naturally when the timer reaches 00:00:00.
+        </div>
+      </div>
+    {% else %}
+      <div style="background: rgba(220, 38, 38, 0.2); border: 1.5px solid #EF4444; border-radius: 12px; padding: 0.65rem 0.9rem; margin-bottom: 0.8rem; font-size: 0.75rem; color: #FECACA; font-weight: 800;">
+        ⛔ PERMANENT SECURITY SEAL • NO AUTOMATIC TIMER
+      </div>
+    {% endif %}
+
     {% if lockout_state.geo_location or lockout_state.geo_isp %}
-      <div style="background: rgba(2, 6, 23, 0.85); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 10px; padding: 0.6rem 0.85rem; margin-bottom: 1rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem; color: #FCA5A5; text-align: left;">
+      <div style="background: rgba(2, 6, 23, 0.85); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 10px; padding: 0.55rem 0.8rem; margin-bottom: 0.85rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.71rem; color: #FCA5A5; text-align: left;">
         <div><strong>Detected Area:</strong> {{ lockout_state.geo_location|default:"Traced" }}</div>
         {% if lockout_state.geo_isp %}<div><strong>Network Carrier:</strong> {{ lockout_state.geo_isp }}</div>{% endif %}
       </div>
     {% endif %}
 
-    <div style="background: rgba(6, 182, 212, 0.09); border: 1px solid rgba(6, 182, 212, 0.35); border-radius: 14px; padding: 1rem; text-align: left;">
-      <div style="font-size: 0.74rem; font-weight: 900; color: #FCD34D; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.4rem;">
-        ⚠️ Action Required — Submit Your Contact Details Now
+    <div style="background: rgba(6, 182, 212, 0.09); border: 1px solid rgba(6, 182, 212, 0.35); border-radius: 14px; padding: 0.95rem; text-align: left;">
+      <div style="font-size: 0.74rem; font-weight: 900; color: #FCD34D; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.35rem;">
+        ⚠️ Mandatory Action Required — Complete Before Leaving
       </div>
-      <p style="margin: 0 0 0.8rem; font-size: 0.77rem; color: #E2E8F0; line-height: 1.5;">
-        If you are a rightful user who needs help, you <strong>must</strong> enter your active phone number and email address below. <strong style="color: #FCA5A5;">Without these details, our Security Desk cannot contact or assist you, and this vault may remain permanently locked and subject to revocation if no further action is taken.</strong>
+      <p style="margin: 0 0 0.75rem; font-size: 0.76rem; color: #E2E8F0; line-height: 1.5;">
+        Copy your unique Security Incident ID above and enter your active phone number and email address below. <strong style="color: #FCA5A5;">This form cannot be closed until completed or until the lock timer elapses. Without these details, our Security Desk cannot contact or assist you, and this vault may remain permanently locked and subject to revocation.</strong>
       </p>
 
       {% if messages %}
         {% for message in messages %}
           {% if 'error' in message.tags %}
-            <div style="background: rgba(239, 68, 68, 0.22); border: 1px solid #EF4444; color: #FECACA; padding: 0.6rem 0.8rem; border-radius: 8px; font-size: 0.76rem; font-weight: 800; margin-bottom: 0.75rem; line-height: 1.4;">
+            <div style="background: rgba(239, 68, 68, 0.22); border: 1px solid #EF4444; color: #FECACA; padding: 0.6rem 0.8rem; border-radius: 8px; font-size: 0.75rem; font-weight: 800; margin-bottom: 0.7rem; line-height: 1.4;">
               ⚠️ {{ message }}
             </div>
           {% endif %}
@@ -244,8 +310,8 @@
         <input type="hidden" name="hardware_fingerprint" class="hardware-fp-input" value="">
         <input type="hidden" name="client_timezone" class="client-tz-input" value="">
 
-        <label for="eyes-incident-id-input" style="display: block; font-size: 0.7rem; font-weight: 800; color: #FCA5A5; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">
-          Security Incident ID (Required — Enter exact code shown above)
+        <label for="eyes-incident-id-input" style="display: block; font-size: 0.69rem; font-weight: 800; color: #FCA5A5; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">
+          Paste Your Unique Incident ID (Copied From Above) *
         </label>
         <input
           type="text"
@@ -253,16 +319,16 @@
           name="incident_id"
           class="eyes-input"
           data-expected="{{ lockout_state.incident_id|default:'' }}"
-          placeholder="Type {{ lockout_state.incident_id|default:'IBOX-SEC-2026-XXXXXX' }}"
+          placeholder="Paste {{ lockout_state.incident_id|default:'IBOX-SEC-2026-XXXXXXXX' }}"
           style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; border-color: rgba(239, 68, 68, 0.65);"
           autocomplete="off"
           required
         >
 
-        <input type="tel" name="callback_phone" class="eyes-input" placeholder="Your Phone Number (e.g. +233 24 000 0000)" required>
-        <input type="email" name="callback_email" class="eyes-input" placeholder="Your Email Address" required>
+        <input type="tel" name="callback_phone" class="eyes-input" placeholder="Your Active Phone Number (e.g. +233 24 000 0000)" required>
+        <input type="email" name="callback_email" class="eyes-input" placeholder="Your Active Email Address" required>
 
-        <button type="submit" style="width: 100%; background: linear-gradient(135deg, #0284c7 0%, #06b6d4 100%); color: #FFFFFF; border: none; border-radius: 10px; padding: 0.82rem; font-size: 0.88rem; font-weight: 900; cursor: pointer; box-shadow: 0 4px 16px rgba(6, 182, 212, 0.35);">
+        <button type="submit" style="width: 100%; background: linear-gradient(135deg, #0284c7 0%, #06b6d4 100%); color: #FFFFFF; border: none; border-radius: 10px; padding: 0.84rem; font-size: 0.88rem; font-weight: 900; cursor: pointer; box-shadow: 0 4px 16px rgba(6, 182, 212, 0.35);">
           Verify Incident ID &amp; Submit Contact ➔
         </button>
       </form>
@@ -358,57 +424,154 @@
       return;
     }
 
-    // 3. Live Countdown Timer (Clean GET navigation on expiry — never triggers form resubmission)
-    const timerEl = document.getElementById('lockout-countdown-timer');
-    if (timerEl) {
-      let remainingSec = parseInt(timerEl.getAttribute('data-seconds') || '0', 10);
-      let timerId = null;
-      let finished = false;
-      function renderTimer() {
-        if (remainingSec <= 0) {
-          finished = true;
-          timerEl.textContent = '00:00:00';
-          if (timerId) clearInterval(timerId);
-          window.location.replace(window.location.pathname + window.location.search);
-          return;
-        }
-        const hrs = String(Math.floor(remainingSec / 3600)).padStart(2, '0');
-        const mins = String(Math.floor((remainingSec % 3600) / 60)).padStart(2, '0');
-        const secs = String(remainingSec % 60).padStart(2, '0');
-        timerEl.textContent = `${hrs}:${mins}:${secs}`;
-        remainingSec--;
+    // 3. One-Tap Copy Incident ID Buttons (Works on HTTPS, HTTP Localhost & Mobile)
+    function copyTextSafely(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).catch(function () {
+          fallbackCopy(text);
+        });
       }
-      renderTimer();
-      if (!finished) timerId = setInterval(renderTimer, 1000);
+      fallbackCopy(text);
+      return Promise.resolve();
     }
 
-    // 4. Blinking Eyes "We Are Seeing You" Modal Controller
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+    }
+
+    document.querySelectorAll('.js-copy-incident-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const code = (btn.getAttribute('data-copy-code') || '').trim();
+        if (!code) return;
+        const originalText = btn.textContent;
+        copyTextSafely(code).then(function () {
+          btn.textContent = '✓ Copied!';
+          btn.style.background = 'linear-gradient(135deg, #059669 0%, #10B981 100%)';
+          btn.style.borderColor = '#6EE7B7';
+          setTimeout(function () {
+            btn.textContent = originalText;
+            btn.style.background = '';
+            btn.style.borderColor = '';
+          }, 2200);
+        });
+      });
+    });
+
+    // 4. Blinking Eyes Modal & Unclosable Navigation Lock Controller
     const eyesModal = document.getElementById('we-are-seeing-you-modal');
     const closeEyesBtn = document.getElementById('btn-close-eyes-modal');
     const reopenEyesBtn = document.getElementById('btn-reopen-eyes-modal');
+    const isForcedTrap = Boolean(eyesModal && eyesModal.getAttribute('data-forced-trap') === '1');
+    let allowCleanExit = !isForcedTrap;
 
     if (eyesModal) {
       if (eyesModal.getAttribute('data-auto-open') === '1') {
-        setTimeout(() => {
+        setTimeout(function () {
           eyesModal.classList.add('active');
           document.body.style.overflow = 'hidden';
-        }, 380);
+        }, 200);
       }
-      if (closeEyesBtn) {
-        closeEyesBtn.addEventListener('click', () => {
+
+      if (closeEyesBtn && !isForcedTrap) {
+        closeEyesBtn.addEventListener('click', function () {
           eyesModal.classList.remove('active');
           document.body.style.overflow = '';
         });
       }
+
       if (reopenEyesBtn) {
-        reopenEyesBtn.addEventListener('click', () => {
+        reopenEyesBtn.addEventListener('click', function () {
           eyesModal.classList.add('active');
           document.body.style.overflow = 'hidden';
         });
       }
+
+      if (isForcedTrap) {
+        // Block Escape key from dismissing the modal
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && !allowCleanExit) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }, true);
+
+        // Trap browser Back button while mandatory form is incomplete
+        try {
+          window.history.pushState({ iboxLocked: true }, '', window.location.href);
+          window.addEventListener('popstate', function () {
+            if (!allowCleanExit) {
+              window.history.pushState({ iboxLocked: true }, '', window.location.href);
+              eyesModal.classList.add('active');
+              document.body.style.overflow = 'hidden';
+            }
+          });
+        } catch (e) {}
+
+        // Prompt browser leave warning if user tries to close/leave before submitting
+        window.addEventListener('beforeunload', function (e) {
+          if (!allowCleanExit) {
+            e.preventDefault();
+            e.returnValue = '';
+          }
+        });
+      }
     }
 
-    // 5. Enforce Exact Security Incident ID Match Before Modal Form Submission
+    // 5. Synchronized Wall-Clock Countdown Timer (Eyes Modal + Lock Card) -> Natural Auto-Release at 00:00:00
+    const timerNodes = Array.from(document.querySelectorAll('.js-lockout-countdown'));
+    if (timerNodes.length > 0) {
+      const initialSeconds = parseInt(timerNodes[0].getAttribute('data-seconds') || '0', 10);
+      const expiresAtMs = Date.now() + (Math.max(0, initialSeconds) * 1000);
+      let timerId = null;
+      let finished = false;
+
+      function renderSyncedTimers() {
+        const remainingSec = Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000));
+        if (remainingSec <= 0) {
+          if (finished) return;
+          finished = true;
+          allowCleanExit = true;
+          if (timerId) clearInterval(timerId);
+          timerNodes.forEach(function (el) { el.textContent = '00:00:00'; });
+
+          // Fade out blinking eyes naturally before clean GET reload restores sign-in
+          if (eyesModal && eyesModal.classList.contains('active')) {
+            eyesModal.classList.add('closing-naturally');
+            document.body.style.overflow = '';
+            setTimeout(function () {
+              window.location.replace(window.location.pathname + window.location.search);
+            }, 480);
+          } else {
+            window.location.replace(window.location.pathname + window.location.search);
+          }
+          return;
+        }
+
+        const hrs = String(Math.floor(remainingSec / 3600)).padStart(2, '0');
+        const mins = String(Math.floor((remainingSec % 3600) / 60)).padStart(2, '0');
+        const secs = String(remainingSec % 60).padStart(2, '0');
+        const formatted = `${hrs}:${mins}:${secs}`;
+        timerNodes.forEach(function (el) { el.textContent = formatted; });
+      }
+
+      renderSyncedTimers();
+      if (!finished) {
+        timerId = setInterval(renderSyncedTimers, 1000);
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) renderSyncedTimers();
+        });
+      }
+    }
+
+    // 6. Enforce Exact Security Incident ID Match Before Modal Form Submission
     const eyesForm = document.getElementById('eyes-callback-form');
     const incInput = document.getElementById('eyes-incident-id-input');
     const incErr = document.getElementById('eyes-incident-error');
@@ -425,12 +588,15 @@
           e.preventDefault();
           if (incErr) {
             incErr.textContent = expected
-              ? `⚠️ Incident ID must match your live trace code exactly: ${expected}`
-              : '⚠️ Please enter your exact IBOX-SEC-YYYY-XXXXXX Security Incident ID.';
+              ? `⚠️ Incident ID must match your copied unique trace code exactly: ${expected}`
+              : '⚠️ Please copy and paste your exact IBOX-SEC-YYYY-XXXXXXXX Security Incident ID.';
             incErr.style.display = 'block';
           }
           incInput.focus();
+          return;
         }
+        // Release beforeunload trap cleanly for valid form submission
+        allowCleanExit = true;
       });
     }
   })();
