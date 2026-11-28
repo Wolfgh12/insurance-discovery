@@ -2,6 +2,7 @@ import hashlib
 import ipaddress
 import logging
 import os
+import re
 import secrets
 from datetime import timedelta
 from urllib.parse import unquote
@@ -1026,59 +1027,126 @@ def record_failed_attempt(
     }
 
 
-def record_lockout_callback(request, phone, email, device_hash, hardware_hash, ip_address, portal_source="CITIZEN"):
+def record_lockout_callback(
+    request,
+    phone,
+    email,
+    device_hash,
+    hardware_hash,
+    ip_address,
+    portal_source="CITIZEN",
+    submitted_incident_id="",
+):
     """
-    Captures the phone number and email submitted via the 'We Are Seeing You' modal,
-    attaches them to the active DeviceLockout + latest LoginSecurityLog, and logs a
-    priority ContactInquiry for Lead Admin escalation to the Master Key Holder.
+    Strictly validates the user-entered Security Incident ID (IBOX-SEC-YYYY-XXXXXX), phone,
+    and email submitted via the forced 'We Are Seeing You' modal, attaches them to the
+    active DeviceLockout + LoginSecurityLog, and creates a tagged SECURITY_LOCKOUT inquiry.
+    Returns: (ok: bool, incident_id: str, error_message: str)
     """
     clean_phone = (phone or "").strip()[:40]
     clean_email = (email or "").strip()[:254]
-    records = _get_matching_device_records(device_hash=device_hash, hardware_hash=hardware_hash, ip_address=ip_address)
+    clean_submitted = (submitted_incident_id or "").strip().upper()[:40]
 
-    incident_id = "SEALED"
+    records = _get_matching_device_records(
+        device_hash=device_hash,
+        hardware_hash=hardware_hash,
+        ip_address=ip_address,
+    )
+
+    primary = records[0] if records else None
+    if primary:
+        _backfill_lockout_trace(primary, fallback_ip=ip_address, request=request)
+        expected_id = (primary.incident_id or "").strip().upper()
+    else:
+        expected_id = ""
+
+    if not clean_submitted:
+        hint = f" ({expected_id})" if expected_id else ""
+        return False, expected_id, f"Security Incident ID is required{hint}. Enter the exact code shown at the top of this notice."
+
+    if expected_id:
+        if clean_submitted != expected_id:
+            return (
+                False,
+                expected_id,
+                f"Incident ID mismatch. Please enter your exact active Security Incident ID: {expected_id}",
+            )
+        final_id = expected_id
+    else:
+        if not re.match(r"^IBOX-SEC-\d{4}-[A-Z0-9]{4,12}$", clean_submitted):
+            return (
+                False,
+                "",
+                "Invalid Security Incident ID format. Enter the exact IBOX-SEC-YYYY-XXXXXX code shown at the top of this notice.",
+            )
+        final_id = clean_submitted
+
+    if not clean_phone or not clean_email:
+        return False, final_id, "Both an active phone number and a valid email address are strictly required."
+
     geo_loc = "Traced Network"
     geo_isp = "Unknown ISP"
     known_id = ""
 
     if records:
-        primary = records[0]
-        incident_id = primary.incident_id or "SEALED"
         geo_loc = primary.geo_location_display
         geo_isp = primary.geo_isp or "Unknown ISP"
         known_id = primary.possible_known_identity or ""
         DeviceLockout.objects.filter(id__in=[r.id for r in records]).update(
-            callback_phone=clean_phone or None,
-            callback_email=clean_email or None,
+            incident_id=final_id,
+            callback_phone=clean_phone,
+            callback_email=clean_email,
+        )
+    else:
+        geo = resolve_ip_intelligence(request, ip_address)
+        geo_loc = geo["location_label"]
+        geo_isp = geo["isp"] or "Unknown ISP"
+        DeviceLockout.objects.update_or_create(
+            device_hash=device_hash,
+            defaults={
+                "hardware_hash": hardware_hash,
+                "ip_address": ip_address,
+                "incident_id": final_id,
+                "geo_country": geo["country"][:80],
+                "geo_region": geo["region"][:100],
+                "geo_city": geo["city"][:100],
+                "geo_isp": geo["isp"][:150],
+                "geo_asn": geo["asn"][:80],
+                "geo_lat": geo["lat"][:30],
+                "geo_lon": geo["lon"][:30],
+                "callback_phone": clean_phone,
+                "callback_email": clean_email,
+            },
         )
 
     latest_log = LoginSecurityLog.objects.filter(
-        Q(incident_id=incident_id) | Q(ip_address=ip_address)
+        Q(incident_id=final_id) | Q(ip_address=ip_address)
     ).order_by("-created_at").first()
     if latest_log:
-        latest_log.callback_phone = clean_phone or None
-        latest_log.callback_email = clean_email or None
-        latest_log.save(update_fields=["callback_phone", "callback_email"])
+        latest_log.incident_id = latest_log.incident_id or final_id
+        latest_log.callback_phone = clean_phone
+        latest_log.callback_email = clean_email
+        latest_log.save(update_fields=["incident_id", "callback_phone", "callback_email"])
 
-    if clean_phone or clean_email:
-        ContactInquiry.objects.create(
-            full_name=f"Security Lockout Review [{incident_id}]",
-            email=clean_email or "unprovided@inheritancebox.com",
-            phone=clean_phone or "",
-            category="GENERAL",
-            status="NEW",
-            message=(
-                f"Submitted via 'We Are Seeing You' Security Modal ({portal_source} Portal).\n"
-                f"Incident ID: {incident_id}\n"
-                f"Callback Phone: {clean_phone or 'Not Provided'}\n"
-                f"Callback Email: {clean_email or 'Not Provided'}\n"
-                f"Traced IP: {ip_address}\n"
-                f"Traced Location: {geo_loc}\n"
-                f"Network / ISP: {geo_isp}\n"
-                f"Possible Internal Match: {known_id or 'None'}"
-            ),
-        )
-    return incident_id
+    ContactInquiry.objects.create(
+        full_name=f"Security Lockout Appeal [{final_id}]",
+        email=clean_email,
+        phone=clean_phone,
+        category="SECURITY_LOCKOUT",
+        incident_id=final_id,
+        status="NEW",
+        message=(
+            f"Submitted via Forced 'We Are Seeing You' Security Modal ({portal_source} Portal).\n"
+            f"Verified Incident ID: {final_id}\n"
+            f"Callback Phone: {clean_phone}\n"
+            f"Callback Email: {clean_email}\n"
+            f"Traced IP: {ip_address}\n"
+            f"Traced Location: {geo_loc}\n"
+            f"Network / ISP: {geo_isp}\n"
+            f"Possible Internal Match: {known_id or 'None'}"
+        ),
+    )
+    return True, final_id, ""
 
 
 def record_successful_login(request, user, device_hash, ip_address, hardware_hash=None):

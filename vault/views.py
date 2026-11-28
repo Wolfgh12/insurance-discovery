@@ -1007,9 +1007,10 @@ def claimant_login_view(request):
     client_tz = get_client_timezone(request)
 
     if request.method == 'POST' and request.POST.get('action') == 'submit_lockout_callback':
+        submitted_id = request.POST.get('incident_id', '').strip()
         phone = request.POST.get('callback_phone', '').strip()
         email = request.POST.get('callback_email', '').strip()
-        inc_id = record_lockout_callback(
+        ok, inc_id, err_msg = record_lockout_callback(
             request=request,
             phone=phone,
             email=email,
@@ -1017,11 +1018,15 @@ def claimant_login_view(request):
             hardware_hash=hardware_hash,
             ip_address=client_ip,
             portal_source='CLAIMANT',
+            submitted_incident_id=submitted_id,
         )
-        messages.success(
-            request,
-            f"Contact logged under Incident {inc_id}. Our Security Desk has received your details for review."
-        )
+        if not ok:
+            messages.error(request, err_msg)
+        else:
+            messages.success(
+                request,
+                f"Incident {inc_id} verified and logged. Our Security Desk has received your contact details for review."
+            )
         return redirect('vault:claimant_login')
 
     is_vpn, vpn_msg = check_vpn_or_proxy(request)
@@ -1559,11 +1564,12 @@ def login_view(request):
     if next_url and next_url != '/dashboard/':
         login_redirect_url += f'?next={next_url}'
 
-    # Capture 'We Are Seeing You' modal phone & email submission while locked
+    # Capture 'We Are Seeing You' modal Incident ID, phone & email submission while locked
     if request.method == 'POST' and request.POST.get('action') == 'submit_lockout_callback':
+        submitted_id = request.POST.get('incident_id', '').strip()
         phone = request.POST.get('callback_phone', '').strip()
         email = request.POST.get('callback_email', '').strip()
-        inc_id = record_lockout_callback(
+        ok, inc_id, err_msg = record_lockout_callback(
             request=request,
             phone=phone,
             email=email,
@@ -1571,11 +1577,15 @@ def login_view(request):
             hardware_hash=hardware_hash,
             ip_address=client_ip,
             portal_source='CITIZEN',
+            submitted_incident_id=submitted_id,
         )
-        messages.success(
-            request,
-            f"Contact logged under Incident {inc_id}. Our Security Desk has received your details for review."
-        )
+        if not ok:
+            messages.error(request, err_msg)
+        else:
+            messages.success(
+                request,
+                f"Incident {inc_id} verified and logged. Our Security Desk has received your contact details for review."
+            )
         return redirect(login_redirect_url)
 
     def redirect_with_lockout(lock_state, locked_user=None):
@@ -3335,9 +3345,10 @@ def admin_login_view(request):
     client_tz = get_client_timezone(request)
 
     if request.method == 'POST' and request.POST.get('action') == 'submit_lockout_callback':
+        submitted_id = request.POST.get('incident_id', '').strip()
         phone = request.POST.get('callback_phone', '').strip()
         email = request.POST.get('callback_email', '').strip()
-        inc_id = record_lockout_callback(
+        ok, inc_id, err_msg = record_lockout_callback(
             request=request,
             phone=phone,
             email=email,
@@ -3345,11 +3356,15 @@ def admin_login_view(request):
             hardware_hash=hardware_hash,
             ip_address=client_ip,
             portal_source='ADMIN',
+            submitted_incident_id=submitted_id,
         )
-        messages.success(
-            request,
-            f"Contact logged under Incident {inc_id}. Our Security Desk has received your details for review."
-        )
+        if not ok:
+            messages.error(request, err_msg)
+        else:
+            messages.success(
+                request,
+                f"Incident {inc_id} verified and logged. Our Security Desk has received your contact details for review."
+            )
         return redirect('vault:admin_login')
 
     is_vpn, vpn_msg = check_vpn_or_proxy(request)

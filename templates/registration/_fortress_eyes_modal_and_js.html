@@ -178,9 +178,11 @@
 {% if lockout_state and lockout_state.locked %}
 <div id="we-are-seeing-you-modal" class="eyes-modal-backdrop" data-auto-open="{% if not lockout_state.callback_submitted %}1{% else %}0{% endif %}">
   <div class="eyes-modal-card">
+    {% if lockout_state.callback_submitted %}
     <button type="button" id="btn-close-eyes-modal" aria-label="Close notice" style="position: absolute; top: 14px; right: 16px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); color: #CBD5E1; width: 32px; height: 32px; border-radius: 8px; cursor: pointer; font-weight: 900;">
       ✕
     </button>
+    {% endif %}
 
     <div style="display: inline-block; background: rgba(239, 68, 68, 0.22); border: 1px solid #EF4444; color: #FCA5A5; font-size: 0.68rem; font-weight: 900; padding: 4px 10px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 0.75rem;">
       ● LIVE SECURITY TRACE • {{ lockout_state.incident_id|default:"SEALED" }}
@@ -223,18 +225,45 @@
         If you are a rightful user who needs help, you <strong>must</strong> enter your active phone number and email address below. <strong style="color: #FCA5A5;">Without these details, our Security Desk cannot contact or assist you, and this vault may remain permanently locked and subject to revocation if no further action is taken.</strong>
       </p>
 
-      <form method="POST" action="{{ portal_action_url }}">
+      {% if messages %}
+        {% for message in messages %}
+          {% if 'error' in message.tags %}
+            <div style="background: rgba(239, 68, 68, 0.22); border: 1px solid #EF4444; color: #FECACA; padding: 0.6rem 0.8rem; border-radius: 8px; font-size: 0.76rem; font-weight: 800; margin-bottom: 0.75rem; line-height: 1.4;">
+              ⚠️ {{ message }}
+            </div>
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+
+      <div id="eyes-incident-error" style="display: none; background: rgba(239, 68, 68, 0.22); border: 1px solid #EF4444; color: #FECACA; padding: 0.6rem 0.8rem; border-radius: 8px; font-size: 0.75rem; font-weight: 800; margin-bottom: 0.7rem; line-height: 1.4;"></div>
+
+      <form id="eyes-callback-form" method="POST" action="{{ portal_action_url }}">
         {% csrf_token %}
         <input type="hidden" name="action" value="submit_lockout_callback">
         <input type="hidden" name="device_fingerprint" class="device-fp-input" value="">
         <input type="hidden" name="hardware_fingerprint" class="hardware-fp-input" value="">
         <input type="hidden" name="client_timezone" class="client-tz-input" value="">
 
+        <label for="eyes-incident-id-input" style="display: block; font-size: 0.7rem; font-weight: 800; color: #FCA5A5; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">
+          Security Incident ID (Required — Enter exact code shown above)
+        </label>
+        <input
+          type="text"
+          id="eyes-incident-id-input"
+          name="incident_id"
+          class="eyes-input"
+          data-expected="{{ lockout_state.incident_id|default:'' }}"
+          placeholder="Type {{ lockout_state.incident_id|default:'IBOX-SEC-2026-XXXXXX' }}"
+          style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; border-color: rgba(239, 68, 68, 0.65);"
+          autocomplete="off"
+          required
+        >
+
         <input type="tel" name="callback_phone" class="eyes-input" placeholder="Your Phone Number (e.g. +233 24 000 0000)" required>
         <input type="email" name="callback_email" class="eyes-input" placeholder="Your Email Address" required>
 
         <button type="submit" style="width: 100%; background: linear-gradient(135deg, #0284c7 0%, #06b6d4 100%); color: #FFFFFF; border: none; border-radius: 10px; padding: 0.82rem; font-size: 0.88rem; font-weight: 900; cursor: pointer; box-shadow: 0 4px 16px rgba(6, 182, 212, 0.35);">
-          Submit Contact for Security Assistance ➔
+          Verify Incident ID &amp; Submit Contact ➔
         </button>
       </form>
     </div>
@@ -377,6 +406,32 @@
           document.body.style.overflow = 'hidden';
         });
       }
+    }
+
+    // 5. Enforce Exact Security Incident ID Match Before Modal Form Submission
+    const eyesForm = document.getElementById('eyes-callback-form');
+    const incInput = document.getElementById('eyes-incident-id-input');
+    const incErr = document.getElementById('eyes-incident-error');
+    if (eyesForm && incInput) {
+      incInput.addEventListener('input', function () {
+        this.value = this.value.toUpperCase();
+        if (incErr) incErr.style.display = 'none';
+      });
+      eyesForm.addEventListener('submit', function (e) {
+        const expected = (incInput.getAttribute('data-expected') || '').trim().toUpperCase();
+        const typed = (incInput.value || '').trim().toUpperCase();
+        incInput.value = typed;
+        if (!typed || (expected && expected.startsWith('IBOX-SEC-') && typed !== expected)) {
+          e.preventDefault();
+          if (incErr) {
+            incErr.textContent = expected
+              ? `⚠️ Incident ID must match your live trace code exactly: ${expected}`
+              : '⚠️ Please enter your exact IBOX-SEC-YYYY-XXXXXX Security Incident ID.';
+            incErr.style.display = 'block';
+          }
+          incInput.focus();
+        }
+      });
     }
   })();
 </script>

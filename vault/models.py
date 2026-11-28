@@ -1392,6 +1392,7 @@ class UserModuleSubscription(models.Model):
 # 14. Inbound Contact Inquiries & Support Tickets
 class ContactInquiry(models.Model):
     CATEGORY_CHOICES = (
+        ('SECURITY_LOCKOUT', 'Security Lockout / Appeal'),
         ('GENERAL', 'General Support'),
         ('POLICY_LINKING', 'Policy Linking & Sync'),
         ('CLAIMANT_VERIFY', 'Next-of-Kin Verification'),
@@ -1409,6 +1410,13 @@ class ContactInquiry(models.Model):
     email = models.EmailField()
     phone = models.CharField(max_length=30, blank=True, null=True)
     category = models.CharField(max_length=30, choices=CATEGORY_CHOICES, default='GENERAL')
+    incident_id = models.CharField(
+        max_length=40,
+        blank=True,
+        null=True,
+        db_index=True,
+        help_text="Sealed Security Incident ID (IBOX-SEC-YYYY-XXXXXX) linked to a lockout trace."
+    )
     message = models.TextField()
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='NEW')
     admin_notes = models.TextField(blank=True, null=True, help_text="Internal desk notes regarding resolution")

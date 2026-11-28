@@ -1058,6 +1058,8 @@ class ContactInquiryAdmin(admin.ModelAdmin):
     list_display = (
         "created_at",
         "status_badge",
+        "incident_badge",
+        "linked_lockout_link",
         "full_name",
         "email",
         "phone",
@@ -1069,6 +1071,7 @@ class ContactInquiryAdmin(admin.ModelAdmin):
         "created_at",
     )
     search_fields = (
+        "incident_id",
         "full_name",
         "email",
         "phone",
@@ -1076,10 +1079,21 @@ class ContactInquiryAdmin(admin.ModelAdmin):
         "admin_notes",
     )
     readonly_fields = (
+        "incident_id",
+        "linked_lockout_link",
         "created_at",
         "updated_at",
     )
     fieldsets = (
+        (
+            "Security Trace & Incident Reference",
+            {
+                "fields": (
+                    "incident_id",
+                    "linked_lockout_link",
+                )
+            },
+        ),
         (
             "Claimant / Inquirer Identity",
             {
@@ -1119,6 +1133,28 @@ class ContactInquiryAdmin(admin.ModelAdmin):
         ),
     )
 
+    def incident_badge(self, obj):
+        if obj.incident_id:
+            return format_html(
+                '<span style="background: #FEE2E2; color: #DC2626; border: 1px solid #EF4444; font-family: monospace; padding: 2px 8px; border-radius: 6px; font-weight: 900; font-size: 0.72rem; white-space: nowrap;">🚨 {}</span>',
+                obj.incident_id,
+            )
+        return mark_safe('<span style="color: #94A3B8;">--</span>')
+    incident_badge.short_description = "Incident ID"
+
+    def linked_lockout_link(self, obj):
+        if not obj or not obj.incident_id:
+            return mark_safe('<span style="color: #94A3B8;">--</span>')
+        lock = DeviceLockout.objects.filter(incident_id=obj.incident_id).first()
+        if lock:
+            return format_html(
+                '<a href="/admin/vault/devicelockout/{}/change/" style="background: #0F172A; color: #38BDF8; border: 1px solid #06B6D4; padding: 3px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; text-decoration: none; white-space: nowrap;">🔎 Trace ({}) ➔</a>',
+                lock.id,
+                lock.ip_address or "Device",
+            )
+        return mark_safe('<span style="color: #64748B; font-size: 0.72rem;">Cleared / Archived</span>')
+    linked_lockout_link.short_description = "Lockout Dossier"
+
     def status_badge(self, obj):
         if obj.status == "NEW":
             return format_html(
@@ -1137,6 +1173,11 @@ class ContactInquiryAdmin(admin.ModelAdmin):
     status_badge.short_description = "Desk Status"
 
     def category_badge(self, obj):
+        if obj.category == "SECURITY_LOCKOUT":
+            return format_html(
+                '<span style="background: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5; padding: 2px 7px; border-radius: 6px; font-weight: 800; font-size: 0.72rem;">🔒 {}</span>',
+                obj.get_category_display()
+            )
         return format_html(
             '<span style="background: #E0F2FE; color: #0369A1; border: 1px solid #BAE6FD; padding: 2px 7px; border-radius: 6px; font-weight: 700; font-size: 0.72rem;">{}</span>',
             obj.get_category_display()
