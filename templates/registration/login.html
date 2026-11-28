@@ -219,9 +219,9 @@
     </div>
 
     {% if request.GET.reason == 'inactivity' %}
-      <div class="auth-error-banner" style="background: #FEF3C7; border: 1px solid #F59E0B; color: #92400E;">
-        <span style="font-size: 1.1rem;">🔒</span>
-        <span><strong>Vault Secured:</strong> Session closed automatically due to 10 minutes of inactivity.</span>
+      <div id="inactivity-logout-notice" class="auth-error-banner" style="background: #FEF3C7; border: 1.5px solid #F59E0B; color: #92400E;">
+        <span style="font-size: 1.15rem;">🔒</span>
+        <span><strong>Session Locked Out for Your Security:</strong> You were automatically signed out after 15 minutes of inactivity. This strict protection is for complete security and your own good. Please sign in again to continue.</span>
       </div>
     {% elif request.GET.payment == 'required' %}
       <div class="auth-error-banner" style="background: #E0F2FE; border: 1px solid #38BDF8; color: #0369A1;">

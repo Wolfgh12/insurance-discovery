@@ -173,6 +173,13 @@
       </p>
     </div>
 
+    {% if request.GET.reason == 'inactivity' %}
+      <div id="inactivity-logout-notice" style="background: rgba(245, 158, 11, 0.18); border: 1.5px solid #F59E0B; color: #FDE68A; padding: 0.85rem 1rem; border-radius: 12px; font-size: 0.81rem; font-weight: 700; margin-bottom: 1.25rem; display: flex; align-items: flex-start; gap: 9px; line-height: 1.5;">
+        <span style="font-size: 1.1rem;">🔒</span>
+        <span><strong>Session Locked Out for Your Security:</strong> You were automatically signed out after 15 minutes of inactivity. This strict protection is for complete security and your own good. Please sign in again to continue.</span>
+      </div>
+    {% endif %}
+
     {% if messages %}
       {% for message in messages %}
         <div style="background: rgba(239, 68, 68, 0.2); border: 1px solid #EF4444; color: #FECACA; padding: 0.75rem 1rem; border-radius: 10px; font-size: 0.8rem; font-weight: 600; margin-bottom: 1.25rem;">

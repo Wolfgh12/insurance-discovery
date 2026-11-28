@@ -35,6 +35,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'vault.middleware.AccountClearanceMiddleware',
+    'vault.inactivity_middleware.InactivityLogoutMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -93,6 +94,7 @@ SESSION_COOKIE_SAMESITE = 'Lax'         # Mitigates cross-site request forgery a
 SESSION_COOKIE_AGE = 86400 * 7          # 7-day maximum session duration
 SESSION_EXPIRE_AT_BROWSER_CLOSE = False
 SESSION_SAVE_EVERY_REQUEST = True
+SESSION_INACTIVITY_TIMEOUT = 900        # Strict 15-minute hard inactivity logout (seconds)
 
 # CSRF Cookie Protection
 CSRF_COOKIE_HTTPONLY = False            # Set to False so client AJAX scripts can fetch tokens
