@@ -146,21 +146,121 @@ def _send_security_email(user, subject, body):
         pass
 
 
-def send_lockout_email_24h(user, ip_address, user_agent, stage_label):
+# Escalating Lockout Ladder:
+# Fail 1 -> Warning only (1 typo grace)
+# Fail 2 -> 1 Hour lock  | Fail 3 -> 2 Hours | Fail 4 -> 4 Hours | Fail 5 -> 8 Hours
+# Fail 6 -> 24 Hours (Strike 1) | Fail 7 -> Permanent Lock (Strike 2, strictly Developer-only release)
+COOLDOWN_LADDER_HOURS = {
+    2: 1,
+    3: 2,
+    4: 4,
+    5: 8,
+    6: 24,
+}
+
+
+def _hour_label(hours):
+    return "1 Hour" if hours == 1 else f"{hours} Hours"
+
+
+def _next_penalty_text(failed_count):
+    next_fail = failed_count + 1
+    if next_fail >= 7:
+        return "Once this 24-hour timer ends, a single wrong password or security answer triggers a permanent lock with no timer."
+    next_hours = COOLDOWN_LADDER_HOURS.get(next_fail)
+    if next_hours == 24:
+        return "Once this timer ends, another wrong attempt will trigger a 24-hour hard security lock."
+    if next_hours:
+        return f"Once this timer ends, another wrong attempt will lock sign-in for {_hour_label(next_hours).lower()}."
+    return "Please verify your credentials carefully before trying again."
+
+
+def _tier_meta(failed_count, is_permanent=False):
+    if is_permanent or failed_count >= 7:
+        return {
+            "badge_label": "Strike 2 • Permanent Security Lock",
+            "headline": "Vault Permanently Locked For Your Protection",
+            "next_penalty_warning": "",
+            "cooldown_hours": 0,
+        }
+    hours = COOLDOWN_LADDER_HOURS.get(failed_count, 24)
+    if hours == 24:
+        badge = "Strike 1 • 24-Hour Security Lock"
+    else:
+        tier_num = max(1, failed_count - 1)
+        badge = f"Cooldown Tier {tier_num} • {_hour_label(hours)} Security Lock"
+    return {
+        "badge_label": badge,
+        "headline": f"Vault Locked For {_hour_label(hours)} For Your Protection",
+        "next_penalty_warning": _next_penalty_text(failed_count),
+        "cooldown_hours": hours,
+    }
+
+
+def resolve_login_identifier(raw_identifier):
+    """
+    Resolves a citizen account by:
+      1. Exact Username, Email, or Ghana Card ID
+      2. Exact First Name + Last Name (only when unambiguous; flags duplicates so
+         we never lock or email the wrong policyholder).
+    Returns: (matched_user, ambiguity_error_message)
+    """
+    cleaned = (raw_identifier or "").strip()
+    if not cleaned:
+        return None, None
+
+    clean_card = cleaned.replace("-", "").replace(" ", "")
+    direct_match = CustomUser.objects.filter(
+        Q(username__iexact=cleaned)
+        | Q(email__iexact=cleaned)
+        | Q(ghana_card_number__iexact=cleaned)
+        | Q(ghana_card_number__iexact=clean_card)
+    ).first()
+    if direct_match:
+        return direct_match, None
+
+    parts = cleaned.split()
+    if len(parts) >= 2:
+        first_a, last_a = parts[0], " ".join(parts[1:])
+        first_b, last_b = " ".join(parts[:-1]), parts[-1]
+        name_qs = CustomUser.objects.filter(
+            user_type="POLICYHOLDER",
+            is_staff=False,
+            is_superuser=False,
+        ).filter(
+            Q(first_name__iexact=first_a, last_name__iexact=last_a)
+            | Q(first_name__iexact=first_b, last_name__iexact=last_b)
+        ).distinct()
+
+        matches = list(name_qs[:2])
+        if len(matches) == 1:
+            return matches[0], None
+        if len(matches) > 1:
+            return None, (
+                "Multiple registered accounts share that exact full name. "
+                "For your security, please sign in using your unique Username or Ghana Card ID."
+            )
+
+    return None, None
+
+
+def send_lockout_email_cooldown(user, hours, failed_count, ip_address, user_agent, stage_label):
     now_str = timezone.now().strftime("%Y-%m-%d %H:%M GMT")
-    subject = "InheritanceBox Security Alert | Your ibox Has Been Locked for 24 Hours"
+    dur_label = _hour_label(hours)
+    next_rule = _next_penalty_text(failed_count)
+    subject = f"InheritanceBox Security Alert | Your ibox Has Been Locked for {dur_label}"
     body = (
         f"Hello {user.first_name or user.username},\n\n"
-        f"For your security, access to your InheritanceBox ibox has been automatically locked for 24 hours "
-        f"following 5 consecutive unsuccessful sign-in attempts ({stage_label}).\n\n"
+        f"For your security, access to your InheritanceBox ibox has been automatically locked for {dur_label.lower()} "
+        f"following failed sign-in attempt #{failed_count} ({stage_label}).\n\n"
         f"Event Details:\n"
         f"- Time: {now_str}\n"
+        f"- Lock Duration: {dur_label}\n"
         f"- Network IP: {ip_address}\n"
         f"- Browser/Device: {(user_agent or 'Unknown')[:140]}\n\n"
         f"Important Security Rules:\n"
-        f"1. During this 24-hour window, sign-in is disabled to protect your estate records.\n"
-        f"2. Once the 24-hour timer ends, please enter your credentials carefully: any single incorrect attempt "
-        f"will immediately place your vault under a permanent security lock with no timer.\n"
+        f"1. Sign-in is strictly disabled during this {dur_label.lower()} cooldown to protect your estate.\n"
+        f"2. {next_rule}\n"
         f"3. Need early access or did not make these attempts? Contact our Administrators via the Support Desk "
         f"(https://inheritancebox.com/contact/) so your request can be verified and escalated to our Lead Developer.\n\n"
         f"InheritanceBox Security & Compliance Desk"
@@ -210,47 +310,19 @@ def _get_device_record(device_hash, ip_address):
     return None
 
 
-ATTEMPT_REFRESH_WINDOW = timedelta(hours=1)
-
-
-def _auto_refresh_user_partial_attempts(user, now):
-    """Resets partial attempts (1-4) back to 0 once 1 full hour has elapsed without locking."""
-    if not user or user.is_superuser or user.is_staff:
-        return
-    if user.lockout_strikes == 0 and not user.is_permanently_locked and user.failed_login_attempts > 0:
-        if user.last_failed_attempt_at and user.last_failed_attempt_at <= now - ATTEMPT_REFRESH_WINDOW:
-            user.failed_login_attempts = 0
-            user.last_failed_attempt_at = None
-            user.save(update_fields=["failed_login_attempts", "last_failed_attempt_at"])
-
-
-def _auto_refresh_device_partial_attempts(dev, now):
-    """Resets device partial attempts (1-4) back to 0 once 1 full hour has elapsed."""
-    if not dev:
-        return
-    if dev.lockout_strikes == 0 and not dev.is_permanently_locked and dev.failed_attempts > 0:
-        ref_ts = dev.last_failed_attempt_at or dev.updated_at
-        if ref_ts and ref_ts <= now - ATTEMPT_REFRESH_WINDOW:
-            dev.failed_attempts = 0
-            dev.last_failed_attempt_at = None
-            dev.save(update_fields=["failed_attempts", "last_failed_attempt_at"])
-
-
 def evaluate_lockout_state(user=None, device_hash=None, ip_address=None):
     """
-    Checks persistent PostgreSQL lockouts for both the Policyholder account (if provided)
-    and the visiting Device/IP. Auto-refreshes partial attempts (1-4) after 1 hour.
-    Supports Strike 1 (24h timer), Zero-Grace Probation, and Strike 2 (Permanent Lock).
+    Evaluates persistent PostgreSQL lockouts across the escalating ladder
+    (1h -> 2h -> 4h -> 8h -> 24h Strike 1 -> Permanent Strike 2).
     """
     now = timezone.now()
-    in_probation = False
     active_fails = 0
-    latest_fail_ts = None
+    in_probation = False
 
     # 1. Check Policyholder Account Lock (Superusers/Staff are exempt)
     if user and not (user.is_superuser or user.is_staff):
-        _auto_refresh_user_partial_attempts(user, now)
-        if user.is_permanently_locked or user.lockout_strikes >= 2:
+        if user.is_permanently_locked or user.lockout_strikes >= 2 or user.failed_login_attempts >= 7:
+            meta = _tier_meta(7, is_permanent=True)
             return {
                 "locked": True,
                 "permanent": True,
@@ -258,37 +330,36 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None):
                 "seconds_remaining": 0,
                 "in_probation": False,
                 "failed_attempts": user.failed_login_attempts,
-                "remaining_attempts": 0,
-                "refresh_minutes_remaining": 0,
+                "email_sent": bool(user.email),
                 "reason": user.lockout_reason
                 or "Your ibox was permanently locked after an unsuccessful sign-in attempt following your 24-hour security cooldown.",
+                **meta,
             }
         if user.login_locked_until and user.login_locked_until > now:
             secs = max(1, int((user.login_locked_until - now).total_seconds()))
+            tier_fails = max(2, min(6, user.failed_login_attempts or 2))
+            meta = _tier_meta(tier_fails, is_permanent=False)
             return {
                 "locked": True,
                 "permanent": False,
-                "strike": 1,
+                "strike": 1 if tier_fails >= 6 else 0,
                 "seconds_remaining": secs,
                 "in_probation": False,
-                "failed_attempts": user.failed_login_attempts,
-                "remaining_attempts": 0,
-                "refresh_minutes_remaining": 0,
+                "failed_attempts": tier_fails,
+                "email_sent": bool(user.email),
                 "reason": user.lockout_reason
-                or "Your ibox has been locked for 24 hours following 5 unsuccessful sign-in attempts within the same hour.",
+                or f"Your ibox has been locked for {_hour_label(meta['cooldown_hours']).lower()} following repeated unsuccessful sign-in attempts.",
+                **meta,
             }
-        if user.lockout_strikes == 1 and user.login_locked_until and user.login_locked_until <= now:
+        active_fails = max(active_fails, user.failed_login_attempts)
+        if user.lockout_strikes == 1 or user.failed_login_attempts >= 6:
             in_probation = True
-        elif user.failed_login_attempts > 0:
-            active_fails = max(active_fails, user.failed_login_attempts)
-            if user.last_failed_attempt_at:
-                latest_fail_ts = user.last_failed_attempt_at
 
     # 2. Check Device / IP Lock
     dev = _get_device_record(device_hash, ip_address)
     if dev:
-        _auto_refresh_device_partial_attempts(dev, now)
-        if dev.is_permanently_locked or dev.lockout_strikes >= 2:
+        if dev.is_permanently_locked or dev.lockout_strikes >= 2 or dev.failed_attempts >= 7:
+            meta = _tier_meta(7, is_permanent=True)
             return {
                 "locked": True,
                 "permanent": True,
@@ -296,35 +367,41 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None):
                 "seconds_remaining": 0,
                 "in_probation": False,
                 "failed_attempts": dev.failed_attempts,
-                "remaining_attempts": 0,
-                "refresh_minutes_remaining": 0,
+                "email_sent": bool(user and user.email),
                 "reason": "This device has been permanently locked following repeated unsuccessful sign-in attempts after a 24-hour security cooldown.",
+                **meta,
             }
         if dev.locked_until and dev.locked_until > now:
             secs = max(1, int((dev.locked_until - now).total_seconds()))
+            tier_fails = max(2, min(6, dev.failed_attempts or 2))
+            meta = _tier_meta(tier_fails, is_permanent=False)
             return {
                 "locked": True,
                 "permanent": False,
-                "strike": 1,
+                "strike": 1 if tier_fails >= 6 else 0,
                 "seconds_remaining": secs,
                 "in_probation": False,
-                "failed_attempts": dev.failed_attempts,
-                "remaining_attempts": 0,
-                "refresh_minutes_remaining": 0,
-                "reason": "Sign-in from this device has been locked for 24 hours after 5 unsuccessful attempts within the same hour.",
+                "failed_attempts": tier_fails,
+                "email_sent": bool(user and user.email),
+                "reason": f"Sign-in from this device has been locked for {_hour_label(meta['cooldown_hours']).lower()} following repeated unsuccessful sign-in attempts.",
+                **meta,
             }
-        if dev.lockout_strikes == 1 and dev.locked_until and dev.locked_until <= now:
+        active_fails = max(active_fails, dev.failed_attempts)
+        if dev.lockout_strikes == 1 or dev.failed_attempts >= 6:
             in_probation = True
-        elif dev.failed_attempts > 0:
-            active_fails = max(active_fails, dev.failed_attempts)
-            ref_ts = dev.last_failed_attempt_at or dev.updated_at
-            if ref_ts and (latest_fail_ts is None or ref_ts > latest_fail_ts):
-                latest_fail_ts = ref_ts
 
-    refresh_minutes = 0
-    if not in_probation and 0 < active_fails < 5 and latest_fail_ts:
-        secs_to_refresh = max(60, int(((latest_fail_ts + ATTEMPT_REFRESH_WINDOW) - now).total_seconds()))
-        refresh_minutes = max(1, (secs_to_refresh + 59) // 60)
+    escalation_warning = ""
+    if in_probation:
+        escalation_warning = (
+            "Your 24-hour security lock has ended. Enter your details carefully — "
+            "even 1 wrong password or security answer will permanently lock access with no timer."
+        )
+    elif active_fails >= 2:
+        next_hours = COOLDOWN_LADDER_HOURS.get(active_fails + 1, 24)
+        escalation_warning = (
+            f"Your previous security cooldown has ended. Enter your details carefully — "
+            f"another wrong attempt will lock sign-in for {_hour_label(next_hours).lower()}."
+        )
 
     return {
         "locked": False,
@@ -333,19 +410,19 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None):
         "seconds_remaining": 0,
         "in_probation": in_probation,
         "failed_attempts": active_fails,
-        "remaining_attempts": max(0, 5 - active_fails),
-        "refresh_minutes_remaining": refresh_minutes,
+        "escalation_warning": escalation_warning,
         "reason": "",
     }
 
 
 def record_failed_attempt(request, user, identifier_entered, failure_stage, device_hash, ip_address):
     """
-    Records a failed login attempt in PostgreSQL:
-    - Auto-refreshes partial attempts (1-4) if 1 full hour has elapsed since the previous failed attempt.
-    - If real policyholder matched: updates BOTH CustomUser and DeviceLockout, and emails policyholder on Strike 1 or Strike 2.
-    - If random gibberish (user is None): updates DeviceLockout ONLY (never touches any real policyholder).
-    - Zero-Grace Probation: if Strike 1's 24h window already passed, 1 single typo immediately triggers Strike 2 (Permanent Lock).
+    Applies the strict escalating lockout ladder in PostgreSQL:
+      - Fail 1: Warning only (1 typo grace)
+      - Fail 2 -> 1h | Fail 3 -> 2h | Fail 4 -> 4h | Fail 5 -> 8h | Fail 6 -> 24h (Strike 1)
+      - Fail 7 -> Permanent Lock (Strike 2, strictly Developer-only release)
+    Emails the matched policyholder on EVERY cooldown lock (1h through Permanent).
+    Gibberish usernames lock only DeviceLockout without touching any real policyholder.
     """
     now = timezone.now()
     user_agent = (request.META.get("HTTP_USER_AGENT") or "Unknown")[:500]
@@ -353,7 +430,6 @@ def record_failed_attempt(request, user, identifier_entered, failure_stage, devi
 
     is_known_device = bool(user and user.last_known_device_hash and user.last_known_device_hash == device_hash)
     resulting_action = "ATTEMPT_FAILED"
-    remaining = 5
     lock_response = None
 
     # 1. Update DeviceLockout record
@@ -361,60 +437,64 @@ def record_failed_attempt(request, user, identifier_entered, failure_stage, devi
         device_hash=device_hash,
         defaults={"ip_address": ip_address, "user_agent": user_agent},
     )
-    _auto_refresh_device_partial_attempts(dev, now)
     dev.ip_address = ip_address
     dev.user_agent = user_agent
     dev.last_target_identifier = (identifier_entered or "")[:150]
     dev.last_failed_attempt_at = now
 
-    dev_in_probation = bool(dev.lockout_strikes == 1 and dev.locked_until and dev.locked_until <= now)
-    if dev_in_probation or dev.is_permanently_locked:
+    dev_post_24h = bool(dev.lockout_strikes == 1 and dev.locked_until and dev.locked_until <= now)
+    dev.failed_attempts += 1
+
+    if dev.is_permanently_locked or dev_post_24h or dev.failed_attempts >= 7:
+        dev.failed_attempts = max(dev.failed_attempts, 7)
         dev.lockout_strikes = 2
         dev.is_permanently_locked = True
         dev.locked_until = None
-        dev.failed_attempts += 1
         resulting_action = "LOCKED_PERMANENT"
+        meta = _tier_meta(7, is_permanent=True)
         lock_response = {
             "locked": True,
             "permanent": True,
             "strike": 2,
             "seconds_remaining": 0,
-            "remaining": 0,
-            "refresh_minutes_remaining": 0,
-            "reason": "Permanent security lock triggered: an unsuccessful sign-in attempt occurred immediately after your 24-hour security cooldown.",
+            "failed_attempts": dev.failed_attempts,
+            "email_sent": bool(user and user.email),
+            "reason": "Permanent security lock triggered: an unsuccessful sign-in attempt occurred after your 24-hour security cooldown.",
+            **meta,
         }
-    else:
-        dev.failed_attempts += 1
-        if dev.failed_attempts >= 5:
+    elif dev.failed_attempts in COOLDOWN_LADDER_HOURS:
+        hours = COOLDOWN_LADDER_HOURS[dev.failed_attempts]
+        dev.locked_until = now + timedelta(hours=hours)
+        if hours == 24:
             dev.lockout_strikes = 1
-            dev.locked_until = now + timedelta(hours=24)
-            resulting_action = "LOCKED_24H"
-            lock_response = {
-                "locked": True,
-                "permanent": False,
-                "strike": 1,
-                "seconds_remaining": 24 * 3600,
-                "remaining": 0,
-                "refresh_minutes_remaining": 0,
-                "reason": "Access has been locked for 24 hours following 5 unsuccessful sign-in attempts within the same hour.",
-            }
-        else:
-            remaining = max(0, 5 - dev.failed_attempts)
+        resulting_action = f"LOCKED_{hours}H"
+        meta = _tier_meta(dev.failed_attempts, is_permanent=False)
+        lock_response = {
+            "locked": True,
+            "permanent": False,
+            "strike": 1 if hours == 24 else 0,
+            "seconds_remaining": hours * 3600,
+            "failed_attempts": dev.failed_attempts,
+            "email_sent": bool(user and user.email),
+            "reason": f"Access has been locked for {_hour_label(hours).lower()} following failed sign-in attempt #{dev.failed_attempts}.",
+            **meta,
+        }
     dev.save()
 
     # 2. Update Real Policyholder Account (only if a real non-admin policyholder matched)
     if user and not (user.is_superuser or user.is_staff):
-        _auto_refresh_user_partial_attempts(user, now)
         user.last_failed_device_hash = device_hash
         user.last_failed_ip = ip_address
         user.last_failed_attempt_at = now
 
-        user_in_probation = bool(user.lockout_strikes == 1 and user.login_locked_until and user.login_locked_until <= now)
-        if user_in_probation or user.is_permanently_locked:
+        user_post_24h = bool(user.lockout_strikes == 1 and user.login_locked_until and user.login_locked_until <= now)
+        user.failed_login_attempts += 1
+
+        if user.is_permanently_locked or user_post_24h or user.failed_login_attempts >= 7:
+            user.failed_login_attempts = max(user.failed_login_attempts, 7)
             user.lockout_strikes = 2
             user.is_permanently_locked = True
             user.login_locked_until = None
-            user.failed_login_attempts += 1
             user.lockout_reason = (
                 "Permanent security lock: an unsuccessful sign-in attempt occurred after your 24-hour cooldown. "
                 "This protects your estate until verified and released strictly by our Lead Developer."
@@ -426,45 +506,48 @@ def record_failed_attempt(request, user, identifier_entered, failure_stage, devi
             ])
             resulting_action = "LOCKED_PERMANENT"
             send_lockout_email_permanent(user, ip_address, user_agent, stage_label)
+            meta = _tier_meta(7, is_permanent=True)
             lock_response = {
                 "locked": True,
                 "permanent": True,
                 "strike": 2,
                 "seconds_remaining": 0,
-                "remaining": 0,
-                "refresh_minutes_remaining": 0,
+                "failed_attempts": user.failed_login_attempts,
+                "email_sent": bool(user.email),
                 "reason": user.lockout_reason,
+                **meta,
+            }
+        elif user.failed_login_attempts in COOLDOWN_LADDER_HOURS:
+            hours = COOLDOWN_LADDER_HOURS[user.failed_login_attempts]
+            user.login_locked_until = now + timedelta(hours=hours)
+            if hours == 24:
+                user.lockout_strikes = 1
+            user.lockout_reason = (
+                f"Your ibox has been locked for {_hour_label(hours).lower()} following failed sign-in attempt "
+                f"#{user.failed_login_attempts} to protect your estate records."
+            )
+            user.save(update_fields=[
+                "failed_login_attempts", "lockout_strikes", "login_locked_until",
+                "lockout_reason", "last_failed_device_hash", "last_failed_ip", "last_failed_attempt_at"
+            ])
+            resulting_action = f"LOCKED_{hours}H"
+            send_lockout_email_cooldown(user, hours, user.failed_login_attempts, ip_address, user_agent, stage_label)
+            meta = _tier_meta(user.failed_login_attempts, is_permanent=False)
+            lock_response = {
+                "locked": True,
+                "permanent": False,
+                "strike": 1 if hours == 24 else 0,
+                "seconds_remaining": hours * 3600,
+                "failed_attempts": user.failed_login_attempts,
+                "email_sent": bool(user.email),
+                "reason": user.lockout_reason,
+                **meta,
             }
         else:
-            user.failed_login_attempts += 1
-            if user.failed_login_attempts >= 5:
-                user.lockout_strikes = 1
-                user.login_locked_until = now + timedelta(hours=24)
-                user.lockout_reason = (
-                    "Your ibox has been locked for 24 hours after 5 consecutive unsuccessful sign-in attempts "
-                    "within the same hour to protect your estate records."
-                )
-                user.save(update_fields=[
-                    "failed_login_attempts", "lockout_strikes", "login_locked_until",
-                    "lockout_reason", "last_failed_device_hash", "last_failed_ip", "last_failed_attempt_at"
-                ])
-                resulting_action = "LOCKED_24H"
-                send_lockout_email_24h(user, ip_address, user_agent, stage_label)
-                lock_response = {
-                    "locked": True,
-                    "permanent": False,
-                    "strike": 1,
-                    "seconds_remaining": 24 * 3600,
-                    "remaining": 0,
-                    "refresh_minutes_remaining": 0,
-                    "reason": user.lockout_reason,
-                }
-            else:
-                user.save(update_fields=[
-                    "failed_login_attempts", "last_failed_device_hash",
-                    "last_failed_ip", "last_failed_attempt_at"
-                ])
-                remaining = min(remaining, max(0, 5 - user.failed_login_attempts))
+            user.save(update_fields=[
+                "failed_login_attempts", "last_failed_device_hash",
+                "last_failed_ip", "last_failed_attempt_at"
+            ])
 
     # 3. Record Forensic Login Security Log
     LoginSecurityLog.objects.create(
@@ -486,14 +569,13 @@ def record_failed_attempt(request, user, identifier_entered, failure_stage, devi
         "permanent": False,
         "strike": 0,
         "seconds_remaining": 0,
-        "remaining": remaining,
-        "refresh_minutes_remaining": 60,
+        "failed_attempts": max(dev.failed_attempts, user.failed_login_attempts if user else 0),
         "reason": "",
     }
 
 
 def record_successful_login(request, user, device_hash, ip_address):
-    """Clears all strikes/probation to a fresh slate and stamps the verified device profile."""
+    """Clears all strikes/cooldowns to a fresh slate and stamps the verified device profile."""
     user.failed_login_attempts = 0
     user.lockout_strikes = 0
     user.login_locked_until = None
@@ -543,7 +625,6 @@ def developer_release_account_lockout(target_user):
         "last_failed_attempt_at",
     ])
 
-    # Clear matching device lock if it was the user's known device or their only failed device
     if failed_dev_hash:
         DeviceLockout.objects.filter(device_hash=failed_dev_hash).update(
             failed_attempts=0,

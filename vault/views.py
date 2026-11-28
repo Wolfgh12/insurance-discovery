@@ -73,6 +73,7 @@ from .security_engine import (
     get_real_client_ip,
     record_failed_attempt,
     record_successful_login,
+    resolve_login_identifier,
 )
 
 PAYSTACK_SECRET_KEY = getattr(settings, 'PAYSTACK_SECRET_KEY', None)
@@ -1477,7 +1478,7 @@ def login_view(request):
             'next': next_url,
         })
 
-    # 2. Device / IP Persistent Lockout Check (Blocks typing immediately even after cache clear)
+    # 2. Device / IP Persistent Lockout Check (Blocks typing during 1h/2h/4h/8h/24h/Permanent lock)
     device_lock_state = evaluate_lockout_state(user=None, device_hash=device_hash, ip_address=client_ip)
     if device_lock_state['locked']:
         return render(request, 'registration/login.html', {
@@ -1488,6 +1489,8 @@ def login_view(request):
     def prompt_single_saved_question(target_user):
         """Fetches 1 random question exclusively from the questions answered during registration."""
         saved_answers = list(target_user.security_answers.select_related('question').filter(question__is_active=True))
+        user_state = evaluate_lockout_state(user=target_user, device_hash=device_hash, ip_address=client_ip)
+        esc_warning = user_state.get('escalation_warning') or device_lock_state.get('escalation_warning', '')
 
         if saved_answers:
             chosen = random.choice(saved_answers)
@@ -1500,7 +1503,7 @@ def login_view(request):
             return render(request, 'registration/login.html', {
                 'challenge_required': True,
                 'challenge_question': chosen.question.question_text,
-                'probation_warning': device_lock_state.get('in_probation') or (target_user.lockout_strikes == 1),
+                'escalation_warning': esc_warning,
                 'next': next_url,
             })
 
@@ -1523,7 +1526,7 @@ def login_view(request):
             return render(request, 'registration/login.html', {
                 'challenge_required': True,
                 'challenge_question': chosen_prompt,
-                'probation_warning': device_lock_state.get('in_probation') or (target_user.lockout_strikes == 1),
+                'escalation_warning': esc_warning,
                 'next': next_url,
             })
 
@@ -1532,21 +1535,12 @@ def login_view(request):
         messages.success(request, f"Welcome back, {target_user.first_name or target_user.username}!")
         return redirect(next_url)
 
-    attempt_warning = None
-    if not device_lock_state.get('in_probation') and 0 < device_lock_state.get('failed_attempts', 0) < 5:
-        attempt_warning = {
-            'failed': device_lock_state['failed_attempts'],
-            'remaining': device_lock_state['remaining_attempts'],
-            'refresh_minutes': device_lock_state.get('refresh_minutes_remaining', 60),
-        }
-
     if request.method == 'GET':
         request.session.pop('login_security_challenge', None)
         request.session.pop('login_pending_user_id', None)
         return render(request, 'registration/login.html', {
             'next': next_url,
-            'probation_warning': device_lock_state.get('in_probation', False),
-            'attempt_warning': attempt_warning,
+            'escalation_warning': device_lock_state.get('escalation_warning', ''),
         })
 
     action = request.POST.get('action')
@@ -1594,19 +1588,13 @@ def login_view(request):
                     'next': next_destination,
                 })
 
-            rem = outcome['remaining']
             messages.error(
                 request,
-                f"Incorrect security answer. {rem} attempt{'s' if rem != 1 else ''} remaining. Please wait at least 1 hour before trying again so your attempts refresh — 5 failed tries within the same hour will lock your ibox for 24 hours."
+                "Incorrect security answer (Warning 1 of 1). Check your answer carefully — your next failed attempt will immediately lock access for 1 hour."
             )
             return render(request, 'registration/login.html', {
                 'challenge_required': True,
                 'challenge_question': question_prompt,
-                'attempt_warning': {
-                    'failed': 5 - rem,
-                    'remaining': rem,
-                    'refresh_minutes': outcome.get('refresh_minutes_remaining', 60),
-                },
                 'next': next_destination,
             })
 
@@ -1664,14 +1652,16 @@ def login_view(request):
 
     username_or_card = request.POST.get('username', '').strip()
     password = request.POST.get('password', '').strip()
-    clean_card = username_or_card.replace('-', '').replace(' ', '')
 
-    matched_user = CustomUser.objects.filter(
-        Q(username__iexact=username_or_card)
-        | Q(email__iexact=username_or_card)
-        | Q(ghana_card_number__iexact=username_or_card)
-        | Q(ghana_card_number__iexact=clean_card)
-    ).first()
+    login_fail_url = reverse('vault:login')
+    if next_url and next_url != '/dashboard/':
+        login_fail_url += f'?next={next_url}'
+
+    # Resolve by Ghana Card, Username, Email, OR Exact First + Last Name (with duplicate-name safeguard)
+    matched_user, ambiguity_error = resolve_login_identifier(username_or_card)
+    if ambiguity_error:
+        messages.warning(request, ambiguity_error)
+        return redirect(login_fail_url)
 
     # Check persistent PostgreSQL Account Lock BEFORE authenticating (unbypassable via VPN/cache clear)
     if matched_user and not (matched_user.is_superuser or matched_user.is_staff):
@@ -1681,10 +1671,6 @@ def login_view(request):
                 'lockout_state': acc_lock,
                 'next': next_url,
             })
-
-    login_fail_url = reverse('vault:login')
-    if next_url and next_url != '/dashboard/':
-        login_fail_url += f'?next={next_url}'
 
     if matched_user and not matched_user.is_active:
         messages.error(
@@ -1731,10 +1717,9 @@ def login_view(request):
             'next': next_url,
         })
 
-    remaining = outcome['remaining']
     messages.error(
         request,
-        f"Invalid username or password. {remaining} attempt{'s' if remaining != 1 else ''} remaining. Please wait at least 1 hour before trying again so your attempts refresh — continuous failed tries (5 within the same hour) will lock your ibox for 24 hours."
+        "Invalid credentials (Warning 1 of 1). Check your Caps Lock and details carefully — your next failed attempt will lock sign-in for 1 hour (escalating 1h → 2h → 4h → 8h → 24h → Permanent)."
     )
     return redirect(login_fail_url)
 
