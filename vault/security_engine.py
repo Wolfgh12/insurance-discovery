@@ -1,8 +1,11 @@
 import hashlib
 import ipaddress
+import logging
 import os
 from datetime import timedelta
 from urllib.parse import unquote
+
+logger = logging.getLogger(__name__)
 
 import requests
 from django.conf import settings
@@ -132,17 +135,20 @@ def check_vpn_or_proxy(request):
 
 def _send_security_email(user, subject, body):
     if not user or not user.email:
-        return
+        return False
     try:
-        send_mail(
+        sent_count = send_mail(
             subject=subject,
             message=body,
             from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "support@inheritancebox.com"),
             recipient_list=[user.email],
-            fail_silently=True,
+            fail_silently=False,
         )
-    except Exception:
-        pass
+        return bool(sent_count)
+    except Exception as exc:
+        logger.exception("Security email delivery failed for %s: %s", user.email, exc)
+        print(f"⚠️ [SECURITY EMAIL FAILED] to={user.email} error={exc}")
+        return False
 
 
 # Escalating Lockout Ladder:
@@ -264,7 +270,7 @@ def send_lockout_email_cooldown(user, hours, failed_count, ip_address, user_agen
         f"(https://inheritancebox.com/contact/) so your request can be verified and escalated to our Lead Developer.\n\n"
         f"InheritanceBox Security & Compliance Desk"
     )
-    _send_security_email(user, subject, body)
+    return _send_security_email(user, subject, body)
 
 
 def send_lockout_email_permanent(user, ip_address, user_agent, stage_label):
@@ -284,7 +290,7 @@ def send_lockout_email_permanent(user, ip_address, user_agent, stage_label):
         f"and quote your registered username and Ghana Card details.\n\n"
         f"InheritanceBox Security & Compliance Desk"
     )
-    _send_security_email(user, subject, body)
+    return _send_security_email(user, subject, body)
 
 
 def send_unlock_restored_email(user):
@@ -296,7 +302,7 @@ def send_unlock_restored_email(user):
         f"You may now sign in normally at https://inheritancebox.com/login/ .\n\n"
         f"InheritanceBox Security & Compliance Desk"
     )
-    _send_security_email(user, subject, body)
+    return _send_security_email(user, subject, body)
 
 
 def _get_device_record(device_hash, ip_address):
@@ -504,7 +510,7 @@ def record_failed_attempt(request, user, identifier_entered, failure_stage, devi
                 "last_failed_ip", "last_failed_attempt_at"
             ])
             resulting_action = "LOCKED_PERMANENT"
-            send_lockout_email_permanent(user, ip_address, user_agent, stage_label)
+            email_ok = send_lockout_email_permanent(user, ip_address, user_agent, stage_label)
             meta = _tier_meta(7, is_permanent=True)
             lock_response = {
                 "locked": True,
@@ -512,7 +518,7 @@ def record_failed_attempt(request, user, identifier_entered, failure_stage, devi
                 "strike": 2,
                 "seconds_remaining": 0,
                 "failed_attempts": user.failed_login_attempts,
-                "email_sent": bool(user.email),
+                "email_sent": email_ok,
                 "reason": user.lockout_reason,
                 **meta,
             }
@@ -530,7 +536,7 @@ def record_failed_attempt(request, user, identifier_entered, failure_stage, devi
                 "lockout_reason", "last_failed_device_hash", "last_failed_ip", "last_failed_attempt_at"
             ])
             resulting_action = f"LOCKED_{hours}H"
-            send_lockout_email_cooldown(user, hours, user.failed_login_attempts, ip_address, user_agent, stage_label)
+            email_ok = send_lockout_email_cooldown(user, hours, user.failed_login_attempts, ip_address, user_agent, stage_label)
             meta = _tier_meta(user.failed_login_attempts, is_permanent=False)
             lock_response = {
                 "locked": True,
@@ -538,7 +544,7 @@ def record_failed_attempt(request, user, identifier_entered, failure_stage, devi
                 "strike": 1 if hours == 24 else 0,
                 "seconds_remaining": hours * 3600,
                 "failed_attempts": user.failed_login_attempts,
-                "email_sent": bool(user.email),
+                "email_sent": email_ok,
                 "reason": user.lockout_reason,
                 **meta,
             }
@@ -547,6 +553,19 @@ def record_failed_attempt(request, user, identifier_entered, failure_stage, devi
                 "failed_login_attempts", "last_failed_device_hash",
                 "last_failed_ip", "last_failed_attempt_at"
             ])
+            if lock_response and lock_response.get("locked"):
+                if lock_response.get("permanent"):
+                    email_ok = send_lockout_email_permanent(user, ip_address, user_agent, stage_label)
+                else:
+                    email_ok = send_lockout_email_cooldown(
+                        user,
+                        lock_response.get("cooldown_hours", 1),
+                        dev.failed_attempts,
+                        ip_address,
+                        user_agent,
+                        stage_label,
+                    )
+                lock_response["email_sent"] = email_ok
 
     # 3. Record Forensic Login Security Log
     LoginSecurityLog.objects.create(
