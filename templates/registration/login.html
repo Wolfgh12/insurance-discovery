@@ -232,7 +232,7 @@
 
     {% if messages %}
       {% for message in messages %}
-        <div class="auth-error-banner" style="
+        <div class="auth-error-banner" role="alert" style="
           {% if 'error' in message.tags %}
             background: #FEF2F2; border: 1px solid #FCA5A5; color: #991B1B;
           {% elif 'warning' in message.tags %}
@@ -253,7 +253,6 @@
         </div>
       {% endfor %}
     {% endif %}
-
     {% if vpn_blocked %}
       <!-- Hard VPN / Proxy Block (Inputs Disabled) -->
       <div class="challenge-card-box" style="border-color: #EF4444; background: linear-gradient(135deg, #1F0910 0%, #0F172A 100%); text-align: center;">
