@@ -122,6 +122,7 @@ class CustomUser(AbstractUser):
         help_text="Plain-language security reason displayed to the policyholder when locked."
     )
     last_known_device_hash = models.CharField(max_length=64, blank=True, null=True)
+    last_known_hardware_hash = models.CharField(max_length=64, blank=True, null=True, db_index=True)
     last_known_ip = models.GenericIPAddressField(blank=True, null=True)
     last_failed_device_hash = models.CharField(max_length=64, blank=True, null=True)
     last_failed_ip = models.GenericIPAddressField(blank=True, null=True)
@@ -1788,10 +1789,12 @@ class FamilyMember(models.Model):
         return f"{self.full_name} ({self.get_relationship_display()}) - {self.user.username}'s Lineage"
 
 
-# 20. Persistent Device & IP Lockout Table (Blocks Random / Gibberish Brute-Force & Cache Clears)
+# 20. Persistent 4-Ring Device, Hardware Silicon & IP Lockout Table
 class DeviceLockout(models.Model):
     device_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    hardware_hash = models.CharField(max_length=64, blank=True, null=True, db_index=True)
     ip_address = models.GenericIPAddressField(blank=True, null=True, db_index=True)
+    incident_id = models.CharField(max_length=40, blank=True, null=True, db_index=True)
     user_agent = models.TextField(blank=True, null=True)
     last_target_identifier = models.CharField(max_length=150, blank=True, null=True)
     failed_attempts = models.PositiveSmallIntegerField(default=0)
@@ -1799,6 +1802,19 @@ class DeviceLockout(models.Model):
     lockout_strikes = models.PositiveSmallIntegerField(default=0)
     locked_until = models.DateTimeField(blank=True, null=True)
     is_permanently_locked = models.BooleanField(default=False, db_index=True)
+    honeypot_triggered = models.BooleanField(default=False)
+    geo_country = models.CharField(max_length=80, blank=True, null=True)
+    geo_region = models.CharField(max_length=100, blank=True, null=True)
+    geo_city = models.CharField(max_length=100, blank=True, null=True)
+    geo_isp = models.CharField(max_length=150, blank=True, null=True)
+    geo_asn = models.CharField(max_length=80, blank=True, null=True)
+    geo_lat = models.CharField(max_length=30, blank=True, null=True)
+    geo_lon = models.CharField(max_length=30, blank=True, null=True)
+    client_timezone = models.CharField(max_length=80, blank=True, null=True)
+    timezone_spoof_suspected = models.BooleanField(default=False)
+    possible_known_identity = models.CharField(max_length=255, blank=True, null=True)
+    callback_phone = models.CharField(max_length=40, blank=True, null=True)
+    callback_email = models.EmailField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1807,12 +1823,23 @@ class DeviceLockout(models.Model):
         verbose_name = "Device / IP Lockout"
         verbose_name_plural = "Device / IP Lockouts"
 
+    @property
+    def geo_location_display(self):
+        parts = [p for p in [self.geo_city, self.geo_region, self.geo_country] if p]
+        return ", ".join(parts) if parts else "Trace Pending"
+
+    @property
+    def maps_url(self):
+        if self.geo_lat and self.geo_lon:
+            return f"https://www.google.com/maps?q={self.geo_lat},{self.geo_lon}"
+        return ""
+
     def __str__(self):
         state = "PERMANENT" if self.is_permanently_locked else f"Strike {self.lockout_strikes} ({self.failed_attempts} fails)"
-        return f"{self.ip_address or 'Unknown IP'} [{self.device_hash[:10]}] - {state}"
+        return f"{self.ip_address or 'Unknown IP'} [{self.incident_id or self.device_hash[:10]}] - {state}"
 
 
-# 21. Forensic Login Failure Audit Log (Known-Device vs. Intruder Intelligence)
+# 21. Forensic Login Failure Audit Log (Global Attribution, Lie-Detector & Identity Cross-Match)
 class LoginSecurityLog(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -1821,13 +1848,25 @@ class LoginSecurityLog(models.Model):
         blank=True,
         related_name="login_security_logs"
     )
+    incident_id = models.CharField(max_length=40, blank=True, null=True, db_index=True)
+    portal_source = models.CharField(max_length=30, default="CITIZEN")
     identifier_entered = models.CharField(max_length=150, blank=True, null=True)
     ip_address = models.GenericIPAddressField(blank=True, null=True)
     device_hash = models.CharField(max_length=64, blank=True, null=True)
+    hardware_hash = models.CharField(max_length=64, blank=True, null=True, db_index=True)
     user_agent = models.TextField(blank=True, null=True)
     failure_stage = models.CharField(max_length=30, default="PASSWORD")
     is_known_device = models.BooleanField(default=False)
-    resulting_action = models.CharField(max_length=30, default="ATTEMPT_FAILED")
+    resulting_action = models.CharField(max_length=40, default="ATTEMPT_FAILED")
+    honeypot_triggered = models.BooleanField(default=False)
+    geo_location = models.CharField(max_length=200, blank=True, null=True)
+    geo_isp = models.CharField(max_length=150, blank=True, null=True)
+    geo_coords = models.CharField(max_length=60, blank=True, null=True)
+    client_timezone = models.CharField(max_length=80, blank=True, null=True)
+    timezone_spoof_suspected = models.BooleanField(default=False)
+    possible_known_identity = models.CharField(max_length=255, blank=True, null=True)
+    callback_phone = models.CharField(max_length=40, blank=True, null=True)
+    callback_email = models.EmailField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -1837,15 +1876,23 @@ class LoginSecurityLog(models.Model):
 
     def __str__(self):
         target = self.user.username if self.user else (self.identifier_entered or "Unknown")
-        return f"[{self.resulting_action}] {target} ({self.ip_address}) - {self.failure_stage}"
+        return f"[{self.resulting_action}] {target} ({self.ip_address}) - {self.portal_source}/{self.failure_stage}"
 
 
-# 22. Cached IP Reputation Lookup (24h PostgreSQL Cache for VPN / Proxy / Tor Blocking)
+# 22. Cached IP Reputation & Geolocation Lookup (24h PostgreSQL Cache)
 class IPReputationCache(models.Model):
     ip_address = models.GenericIPAddressField(unique=True, db_index=True)
     is_vpn_or_proxy = models.BooleanField(default=False)
     provider_type = models.CharField(max_length=60, blank=True, null=True)
     country_code = models.CharField(max_length=10, blank=True, null=True)
+    country_name = models.CharField(max_length=80, blank=True, null=True)
+    region_name = models.CharField(max_length=100, blank=True, null=True)
+    city_name = models.CharField(max_length=100, blank=True, null=True)
+    isp_name = models.CharField(max_length=150, blank=True, null=True)
+    asn = models.CharField(max_length=80, blank=True, null=True)
+    latitude = models.CharField(max_length=30, blank=True, null=True)
+    longitude = models.CharField(max_length=30, blank=True, null=True)
+    ip_timezone = models.CharField(max_length=80, blank=True, null=True)
     checked_at = models.DateTimeField(default=timezone.now)
 
     class Meta:

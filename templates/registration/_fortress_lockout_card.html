@@ -1,0 +1,58 @@
+<!-- Persistent 4-Ring Security Lockout Card (Zero Rulebook Leaks, Zero Typing Allowed) -->
+<div class="challenge-card-box" style="border: 1.5px solid {% if lockout_state.permanent %}#DC2626{% else %}#F59E0B{% endif %}; border-radius: 16px; padding: 1.35rem; background: linear-gradient(135deg, {% if lockout_state.permanent %}#24080C{% else %}#1A1306{% endif %} 0%, #091324 100%); color: #FFFFFF; text-align: center; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);">
+  <div style="font-size: 2.3rem; margin-bottom: 0.35rem;">{% if lockout_state.permanent %}⛔{% else %}🔒{% endif %}</div>
+  <div style="display: inline-block; background: {% if lockout_state.permanent %}rgba(220, 38, 38, 0.25); border: 1px solid #EF4444; color: #FCA5A5;{% else %}rgba(245, 158, 11, 0.22); border: 1px solid #F59E0B; color: #FCD34D;{% endif %} font-size: 0.7rem; font-weight: 900; padding: 4px 12px; border-radius: 6px; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 0.65rem;">
+    {{ lockout_state.badge_label|default:"Active Security Lock" }}
+  </div>
+
+  <h3 style="margin: 0 0 0.45rem; font-size: 1.18rem; font-weight: 900; color: #FFFFFF;">
+    {{ lockout_state.headline|default:"Access Temporarily Locked" }}
+  </h3>
+
+  <p style="margin: 0 0 0.95rem; font-size: 0.82rem; color: #CBD5E1; line-height: 1.55;">
+    {{ lockout_state.reason }}
+  </p>
+
+  <!-- Sealed Forensic Trace Strip -->
+  <div style="background: rgba(2, 6, 23, 0.82); border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 10px; padding: 0.7rem 0.9rem; margin-bottom: 1rem; text-align: left; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem; color: #E2E8F0; line-height: 1.65;">
+    <div><span style="color: #F87171; font-weight: 800;">● SEALED INCIDENT ID:</span> <strong>{{ lockout_state.incident_id|default:"IBOX-SEC-SEALED" }}</strong></div>
+    {% if lockout_state.geo_location %}
+      <div><span style="color: #38BDF8; font-weight: 800;">● TRACED REGION:</span> {{ lockout_state.geo_location }}</div>
+    {% endif %}
+    {% if lockout_state.geo_isp %}
+      <div><span style="color: #38BDF8; font-weight: 800;">● NETWORK CARRIER:</span> {{ lockout_state.geo_isp }}</div>
+    {% endif %}
+  </div>
+
+  {% if not lockout_state.permanent and lockout_state.seconds_remaining %}
+    <div style="background: rgba(15, 23, 42, 0.88); border: 1.5px solid rgba(245, 158, 11, 0.55); border-radius: 12px; padding: 0.9rem 1rem; margin-bottom: 1rem;">
+      <div style="font-size: 0.68rem; font-weight: 800; color: #FCD34D; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 4px;">
+        Restriction Countdown
+      </div>
+      <div id="lockout-countdown-timer" data-seconds="{{ lockout_state.seconds_remaining }}" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.6rem; font-weight: 900; color: #FFFFFF; letter-spacing: 1.5px;">
+        00:00:00
+      </div>
+      <div style="font-size: 0.72rem; color: #FCA5A5; margin-top: 6px; font-weight: 700; line-height: 1.45;">
+        ⚠️ This is a live production national estate system, not a prototype or test site. Attempts to bypass this restriction escalate immediately to a permanent seal and preserve your full trace under the Cybersecurity Act, 2020 (Act 1038).
+      </div>
+    </div>
+  {% else %}
+    <div style="background: rgba(220, 38, 38, 0.16); border: 1.5px solid rgba(239, 68, 68, 0.55); border-radius: 12px; padding: 0.85rem 1rem; margin-bottom: 1rem; font-size: 0.8rem; color: #FECACA; font-weight: 700; line-height: 1.5;">
+      Sign-in is permanently revoked on this connection and account (no automatic timer). Your full forensic trace has been sealed. Clearance can strictly be authorized by our Master Key Holder after formal verification.
+    </div>
+  {% endif %}
+
+  {% if lockout_state.callback_submitted %}
+    <div style="background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.5); border-radius: 10px; padding: 0.7rem 0.9rem; margin-bottom: 1rem; font-size: 0.78rem; color: #A7F3D0; text-align: left; line-height: 1.45;">
+      <strong>✓ Contact Details Recorded:</strong> Your phone and email have been attached to Incident <strong>{{ lockout_state.incident_id }}</strong> for Security Desk review.
+    </div>
+  {% else %}
+    <button type="button" id="btn-reopen-eyes-modal" style="width: 100%; background: linear-gradient(135deg, #DC2626 0%, #991B1B 100%); color: #FFFFFF; border: 1px solid #FCA5A5; border-radius: 11px; padding: 0.8rem 1rem; font-size: 0.84rem; font-weight: 800; cursor: pointer; margin-bottom: 0.75rem; box-shadow: 0 4px 16px rgba(220, 38, 38, 0.35);">
+      👁️ Need Help? Submit Phone &amp; Email for Security Review
+    </button>
+  {% endif %}
+
+  <a href="{% url 'vault:contact' %}" style="display: block; width: 100%; text-decoration: none; text-align: center; box-sizing: border-box; background: linear-gradient(135deg, #0284c7 0%, #06b6d4 100%); color: #FFFFFF; border-radius: 11px; padding: 0.82rem 1rem; font-size: 0.84rem; font-weight: 800;">
+    📞 Contact Security Desk ➔
+  </a>
+</div>

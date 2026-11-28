@@ -1700,31 +1700,29 @@
     </div>
   </div>
 
-  <!-- PANE 7: DEVELOPER LOGIN LOCKOUTS & VPN SHIELD -->
+  <!-- PANE 7: READ-ONLY SECURITY INTELLIGENCE DESK (MASTER KEY HOLDER CONTROLS ONLY) -->
   <div id="tab-security-lockouts" class="tab-pane">
-    <!-- VPN Master Switch -->
+    <!-- Read-Only Governance & VPN Status Strip -->
     <div class="panel-card" style="margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; background: #0A192F; color: #ffffff; border: 1.5px solid #06B6D4;">
       <div>
-        <div style="font-size: 0.72rem; font-weight: 800; color: #38BDF8; text-transform: uppercase; letter-spacing: 0.6px;">Lead Developer Security Control</div>
-        <h3 style="margin: 4px 0 2px; font-size: 1.1rem; font-weight: 900; color: #ffffff;">VPN, Proxy &amp; Tor Blocker (Signup, Login &amp; Discovery)</h3>
+        <div style="font-size: 0.72rem; font-weight: 800; color: #38BDF8; text-transform: uppercase; letter-spacing: 0.6px;">Read-Only Security Intelligence Desk</div>
+        <h3 style="margin: 4px 0 2px; font-size: 1.1rem; font-weight: 900; color: #ffffff;">Global Intrusion Trace, VPN Shield &amp; Escalation Hub</h3>
         <div style="font-size: 0.8rem; color: #94A3B8;">
-          Status: {% if platform_config.security_block_vpn_enabled %}<strong style="color: #34D399;">● ACTIVE — Blocking VPNs &amp; Proxies</strong>{% else %}<strong style="color: #F87171;">● DISABLED</strong>{% endif %}
+          VPN / Proxy / Tor Shield: {% if platform_config.security_block_vpn_enabled %}<strong style="color: #34D399;">● ACTIVE</strong>{% else %}<strong style="color: #F87171;">● DISABLED</strong>{% endif %}
+          &nbsp;•&nbsp; Copy any forensic dossier below to escalate directly to the Master Key Holder.
         </div>
       </div>
-      <form method="POST" action="{% url 'vault:toggle_vpn_blocker' %}" style="margin: 0;">
-        {% csrf_token %}
-        <button type="submit" class="btn-action-sm" style="padding: 0.65rem 1.2rem; font-size: 0.82rem; font-weight: 800; background: {% if platform_config.security_block_vpn_enabled %}#DC2626{% else %}#059669{% endif %}; color: #ffffff; border: none;">
-          {% if platform_config.security_block_vpn_enabled %}Disable VPN Blocker{% else %}Enable VPN Blocker{% endif %}
-        </button>
-      </form>
+      <span style="background: rgba(239, 68, 68, 0.2); border: 1px solid #EF4444; color: #FCA5A5; font-size: 0.74rem; font-weight: 900; padding: 0.55rem 1rem; border-radius: 9px;">
+        🔒 READ-ONLY • MASTER KEY HOLDER RELEASES ONLY
+      </span>
     </div>
 
-    <!-- Locked Policyholder Accounts -->
+    <!-- Locked Policyholder Accounts (Read-Only) -->
     <div class="panel-card" style="margin-bottom: 1.25rem;">
       <div class="panel-header">
         <div>
-          <h2 class="panel-title">Locked Policyholder Accounts (Developer-Only Release)</h2>
-          <div style="font-size: 0.8rem; color: #64748B;">Releasing an account resets strikes to 0 (fresh slate) and emails the policyholder automatically.</div>
+          <h2 class="panel-title">Locked Policyholder Accounts (Read-Only Escalation Queue)</h2>
+          <div style="font-size: 0.8rem; color: #64748B;">Lead Admins inspect and copy forensic reports to escalate verified citizens to the Master Key Holder.</div>
         </div>
       </div>
       <div class="table-responsive">
@@ -1736,7 +1734,7 @@
               <th>Device Match</th>
               <th>Last Failed IP</th>
               <th>Lockout Reason</th>
-              <th>Developer Action</th>
+              <th>Escalation</th>
             </tr>
           </thead>
           <tbody>
@@ -1748,29 +1746,27 @@
                 </td>
                 <td>
                   {% if u.is_permanently_locked or u.lockout_strikes >= 2 %}
-                    <span class="badge-status badge-danger">⛔ Permanent Lock (Strike 2)</span>
+                    <span class="badge-status badge-danger">⛔ Permanent Seal</span>
                   {% elif u.login_locked_until %}
-                    <span class="badge-status badge-warning">🔒 24h Lock (Until {{ u.login_locked_until|date:"M d H:i" }})</span>
+                    <span class="badge-status badge-warning">🔒 Locked (Until {{ u.login_locked_until|date:"M d H:i" }})</span>
                   {% else %}
-                    <span class="badge-status badge-warning">⚠️ Probation Active</span>
+                    <span class="badge-status badge-warning">⚠️ Post-Cooldown Watch</span>
                   {% endif %}
                 </td>
                 <td>
                   {% if u.last_known_device_hash and u.last_failed_device_hash == u.last_known_device_hash %}
-                    <span class="badge-status badge-success">✓ Known Device (Likely Owner)</span>
+                    <span class="badge-status badge-success">✓ Known Device</span>
                   {% else %}
-                    <span class="badge-status badge-danger">⚠️ Unknown Device (Verify Carefully)</span>
+                    <span class="badge-status badge-danger">⚠️ Stranger Device</span>
                   {% endif %}
                 </td>
                 <td style="font-family: monospace;">{{ u.last_failed_ip|default:"--" }}</td>
-                <td style="max-width: 260px; font-size: 0.76rem; color: #475569;">{{ u.lockout_reason|default:"5 consecutive failed attempts" }}</td>
+                <td style="max-width: 260px; font-size: 0.76rem; color: #475569;">{{ u.lockout_reason|default:"Repeated failed attempts" }}</td>
                 <td>
-                  <form method="POST" action="{% url 'vault:developer_unlock_account' u.id %}" style="margin: 0;">
-                    {% csrf_token %}
-                    <button type="submit" class="btn-action-sm" style="background: #059669; border-color: #059669; color: #ffffff; font-weight: 800; padding: 5px 10px;">
-                      🔓 Release (Fresh Slate)
-                    </button>
-                  </form>
+                  <button type="button" class="btn-action-sm btn-copy-dossier"
+                    data-dossier="POLICYHOLDER LOCK ESCALATION | User: @{{ u.username }} ({{ u.get_full_name|default:u.username }}) | Email: {{ u.email|default:'None' }} | Ghana Card: {{ u.ghana_card_number|default:'None' }} | Last Failed IP: {{ u.last_failed_ip|default:'N/A' }} | Fails: {{ u.failed_login_attempts }} | Permanent: {{ u.is_permanently_locked }}">
+                    📋 Copy Dossier
+                  </button>
                 </td>
               </tr>
             {% empty %}
@@ -1781,49 +1777,68 @@
       </div>
     </div>
 
-    <!-- Locked Devices / Random Gibberish Attempts -->
+    <!-- Locked Devices, Hardware Silicon & IPs (Read-Only) -->
     <div class="panel-card" style="margin-bottom: 1.25rem;">
       <div class="panel-header">
         <div>
-          <h2 class="panel-title">Locked Devices &amp; IPs (Including Random / Non-Existent Login Attempts)</h2>
-          <div style="font-size: 0.8rem; color: #64748B;">Gibberish usernames lock only the attacker's device/IP without affecting real policyholders.</div>
+          <h2 class="panel-title">Traced &amp; Locked Devices / Networks (Read-Only Intelligence)</h2>
+          <div style="font-size: 0.8rem; color: #64748B;">Live IP attribution, cross-browser hardware IDs, spoof detection, internal identity matches, and modal callback contacts.</div>
         </div>
       </div>
       <div class="table-responsive">
         <table class="data-table">
           <thead>
             <tr>
-              <th>IP Address</th>
-              <th>Device Hash</th>
-              <th>Last Identifier Typed</th>
+              <th>Incident ID</th>
+              <th>IP &amp; Hardware</th>
+              <th>Traced Location &amp; ISP</th>
               <th>State</th>
-              <th>Updated</th>
-              <th>Action</th>
+              <th>Known Match / Modal Contact</th>
+              <th>Escalation</th>
             </tr>
           </thead>
           <tbody>
             {% for dev in locked_devices %}
               <tr>
-                <td style="font-family: monospace; font-weight: 700;">{{ dev.ip_address|default:"--" }}</td>
-                <td style="font-family: monospace; color: #0284C7;">{{ dev.device_hash|slice:":12" }}…</td>
-                <td style="font-family: monospace;">{{ dev.last_target_identifier|default:"--" }}</td>
+                <td style="font-family: monospace; font-weight: 800; color: #DC2626;">{{ dev.incident_id|default:"SEALED" }}</td>
                 <td>
-                  {% if dev.is_permanently_locked %}
-                    <span class="badge-status badge-danger">⛔ Permanent</span>
+                  <div style="font-family: monospace; font-weight: 700;">{{ dev.ip_address|default:"--" }}</div>
+                  <div style="font-family: monospace; font-size: 0.7rem; color: #0284C7;">HW: {{ dev.hardware_hash|default:dev.device_hash|slice:":12" }}…</div>
+                </td>
+                <td>
+                  <div style="font-weight: 700; color: #0F172A;">
+                    {{ dev.geo_location_display }}
+                    {% if dev.maps_url %}<a href="{{ dev.maps_url }}" target="_blank" style="color: #0284C7; font-size: 0.74rem; text-decoration: none; margin-left: 4px;">📍 Map</a>{% endif %}
+                    {% if dev.timezone_spoof_suspected %}<span class="badge-status badge-danger" style="font-size: 0.65rem; margin-left: 4px;">🚨 SPOOF</span>{% endif %}
+                  </div>
+                  <div style="font-size: 0.72rem; color: #64748B;">{{ dev.geo_isp|default:"Unknown ISP" }} {{ dev.geo_asn|default:"" }}</div>
+                </td>
+                <td>
+                  {% if dev.honeypot_triggered %}
+                    <span class="badge-status badge-danger">🍯 Bot Honeypot Ban</span>
+                  {% elif dev.is_permanently_locked %}
+                    <span class="badge-status badge-danger">⛔ Permanent Seal</span>
                   {% elif dev.locked_until %}
-                    <span class="badge-status badge-warning">🔒 24h Lock ({{ dev.failed_attempts }} fails)</span>
+                    <span class="badge-status badge-warning">🔒 Locked ({{ dev.failed_attempts }} fails)</span>
                   {% else %}
-                    <span class="badge-status badge-warning">⚠️ Probation</span>
+                    <span class="badge-status badge-warning">⚠️ {{ dev.failed_attempts }} Fails</span>
                   {% endif %}
                 </td>
-                <td style="font-family: monospace; font-size: 0.75rem; color: #64748B;">{{ dev.updated_at|date:"Y-m-d H:i" }}</td>
+                <td style="font-size: 0.74rem;">
+                  {% if dev.possible_known_identity %}
+                    <div style="color: #991B1B; font-weight: 800; margin-bottom: 3px;">🎯 Match: {{ dev.possible_known_identity }}</div>
+                  {% endif %}
+                  {% if dev.callback_phone or dev.callback_email %}
+                    <div style="color: #0369A1; font-weight: 700;">👁️ {{ dev.callback_phone|default:"--" }} • {{ dev.callback_email|default:"--" }}</div>
+                  {% elif not dev.possible_known_identity %}
+                    <span style="color: #94A3B8;">No match / No callback</span>
+                  {% endif %}
+                </td>
                 <td>
-                  <form method="POST" action="{% url 'vault:developer_unlock_device' dev.id %}" style="margin: 0;">
-                    {% csrf_token %}
-                    <button type="submit" class="btn-action-sm" style="background: #0284C7; border-color: #0284C7; color: #ffffff; font-weight: 800;">
-                      🔓 Unblock Device
-                    </button>
-                  </form>
+                  <button type="button" class="btn-action-sm btn-copy-dossier"
+                    data-dossier="DEVICE/IP LOCK ESCALATION | Incident: {{ dev.incident_id|default:'SEALED' }} | IP: {{ dev.ip_address|default:'N/A' }} | Location: {{ dev.geo_location_display }} | Map: {{ dev.maps_url|default:'N/A' }} | ISP: {{ dev.geo_isp|default:'N/A' }} {{ dev.geo_asn|default:'' }} | HW Hash: {{ dev.hardware_hash|default:dev.device_hash }} | Spoof: {{ dev.timezone_spoof_suspected }} | Bot Trap: {{ dev.honeypot_triggered }} | Known Match: {{ dev.possible_known_identity|default:'None' }} | Modal Callback: {{ dev.callback_phone|default:'None' }} / {{ dev.callback_email|default:'None' }}">
+                    📋 Copy Dossier
+                  </button>
                 </td>
               </tr>
             {% empty %}
@@ -1834,22 +1849,22 @@
       </div>
     </div>
 
-    <!-- Forensic Login Failure Feed -->
+    <!-- Global Forensic Login Failure Feed -->
     <div class="panel-card">
       <div class="panel-header">
         <div>
-          <h2 class="panel-title">Forensic Failed Login Feed</h2>
-          <div style="font-size: 0.8rem; color: #64748B;">Compare known devices against strangers before releasing any locked account.</div>
+          <h2 class="panel-title">Global Forensic Intrusion Feed (Citizen, Admin &amp; Claimant Portals)</h2>
+          <div style="font-size: 0.8rem; color: #64748B;">Immutable audit trail of every failed sign-in attempt worldwide with location, ISP, spoof detection, and internal matches.</div>
         </div>
       </div>
       <div class="table-responsive">
         <table class="data-table">
           <thead>
             <tr>
-              <th>Time</th>
-              <th>Target / Typed</th>
-              <th>Stage</th>
-              <th>Device Trust</th>
+              <th>Time &amp; Incident</th>
+              <th>Portal &amp; Target</th>
+              <th>Location &amp; ISP</th>
+              <th>Flags / Identity</th>
               <th>Result</th>
               <th>IP Address</th>
             </tr>
@@ -1857,22 +1872,31 @@
           <tbody>
             {% for lg in recent_login_logs %}
               <tr>
-                <td style="font-family: monospace; font-size: 0.75rem; color: #64748B;">{{ lg.created_at|date:"Y-m-d H:i" }}</td>
-                <td>
-                  {% if lg.user %}<strong>@{{ lg.user.username }}</strong>{% else %}<span style="color: #64748B;">(Fake) {{ lg.identifier_entered }}</span>{% endif %}
+                <td style="font-family: monospace; font-size: 0.73rem;">
+                  <div style="color: #64748B;">{{ lg.created_at|date:"Y-m-d H:i" }}</div>
+                  <div style="color: #DC2626; font-weight: 800;">{{ lg.incident_id|default:"--" }}</div>
                 </td>
-                <td>{{ lg.failure_stage }}</td>
                 <td>
-                  {% if not lg.user %}
-                    <span class="badge-status badge-warning">Gibberish / Non-Existent</span>
-                  {% elif lg.is_known_device %}
-                    <span class="badge-status badge-success">✓ Known Device</span>
-                  {% else %}
-                    <span class="badge-status badge-danger">⚠️ Stranger Device</span>
+                  <span style="background: #E0F2FE; color: #0369A1; font-size: 0.66rem; font-weight: 800; padding: 2px 6px; border-radius: 4px;">{{ lg.portal_source|default:"CITIZEN" }}</span>
+                  <div style="margin-top: 3px;">
+                    {% if lg.user %}<strong>@{{ lg.user.username }}</strong>{% else %}<span style="color: #64748B;">(Unmatched) {{ lg.identifier_entered }}</span>{% endif %}
+                  </div>
+                </td>
+                <td style="font-size: 0.74rem;">
+                  <div style="font-weight: 700;">{{ lg.geo_location|default:"--" }}</div>
+                  <div style="color: #64748B;">{{ lg.geo_isp|default:"--" }}</div>
+                </td>
+                <td style="font-size: 0.72rem;">
+                  {% if lg.honeypot_triggered %}<span class="badge-status badge-danger">🍯 Bot</span>{% endif %}
+                  {% if lg.timezone_spoof_suspected %}<span class="badge-status badge-danger">🚨 Spoof</span>{% endif %}
+                  {% if lg.possible_known_identity %}<div style="color: #991B1B; font-weight: 800; margin-top: 2px;">🎯 {{ lg.possible_known_identity }}</div>{% endif %}
+                  {% if lg.callback_phone or lg.callback_email %}<div style="color: #0369A1; font-weight: 700; margin-top: 2px;">👁️ {{ lg.callback_phone|default:"" }} {{ lg.callback_email|default:"" }}</div>{% endif %}
+                  {% if not lg.honeypot_triggered and not lg.timezone_spoof_suspected and not lg.possible_known_identity and not lg.callback_phone %}
+                    {% if lg.user and lg.is_known_device %}<span class="badge-status badge-success">✓ Known Device</span>{% else %}<span class="badge-status badge-warning">Stranger</span>{% endif %}
                   {% endif %}
                 </td>
                 <td><span class="badge-status {% if 'LOCKED' in lg.resulting_action %}badge-danger{% else %}badge-warning{% endif %}">{{ lg.resulting_action }}</span></td>
-                <td style="font-family: monospace;">{{ lg.ip_address|default:"--" }}</td>
+                <td style="font-family: monospace; font-size: 0.75rem;">{{ lg.ip_address|default:"--" }}</td>
               </tr>
             {% empty %}
               <tr><td colspan="6" style="text-align: center; color: #94A3B8; padding: 1.75rem;">No failed login events logged yet.</td></tr>
@@ -2379,6 +2403,20 @@
     document.body.style.overflow = 'hidden';
   }
   document.addEventListener('DOMContentLoaded', function () {
+    // Copy Escalation Dossier to Clipboard for Master Key Holder Escalation
+    document.querySelectorAll('.btn-copy-dossier').forEach(btn => {
+      btn.addEventListener('click', function () {
+        const text = this.getAttribute('data-dossier') || '';
+        const original = this.textContent;
+        if (navigator.clipboard && text) {
+          navigator.clipboard.writeText(text).then(() => {
+            this.textContent = '✓ Copied for Master Key!';
+            setTimeout(() => { this.textContent = original; }, 2200);
+          });
+        }
+      });
+    });
+
     // Auto-dismiss administrative flash alerts after 8 seconds
     const flashContainer = document.getElementById('admin-flash-container');
     if (flashContainer) {

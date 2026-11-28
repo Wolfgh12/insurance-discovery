@@ -70,9 +70,14 @@ from .security_engine import (
     check_vpn_or_proxy,
     developer_release_account_lockout,
     evaluate_lockout_state,
+    get_client_timezone,
     get_device_fingerprint_hash,
+    get_hardware_fingerprint_hash,
     get_real_client_ip,
+    is_honeypot_triggered,
+    is_master_key_holder,
     record_failed_attempt,
+    record_lockout_callback,
     record_successful_login,
     resolve_login_identifier,
 )
@@ -984,9 +989,11 @@ def claimant_dashboard_view(request):
     return redirect('vault:claimant_login')
 
 
+@never_cache
 def claimant_login_view(request):
     """
-    Dedicated login page for claimants to enter their system-generated credentials.
+    Dedicated claimant login portal shielded by the 4-ring IP/Hardware/Device lockout,
+    VPN blocker, invisible bot honeypot, and 'We Are Seeing You' callback capture.
     """
     if request.user.is_authenticated:
         has_grant = ClaimantAccessGrant.objects.filter(claimant_user=request.user, is_active=True).exists()
@@ -994,22 +1001,78 @@ def claimant_login_view(request):
             return redirect('vault:claimant_dashboard')
         return redirect('vault:dashboard')
 
+    client_ip = get_real_client_ip(request)
+    device_hash = get_device_fingerprint_hash(request)
+    hardware_hash = get_hardware_fingerprint_hash(request)
+    client_tz = get_client_timezone(request)
+
+    if request.method == 'POST' and request.POST.get('action') == 'submit_lockout_callback':
+        phone = request.POST.get('callback_phone', '').strip()
+        email = request.POST.get('callback_email', '').strip()
+        inc_id = record_lockout_callback(
+            request=request,
+            phone=phone,
+            email=email,
+            device_hash=device_hash,
+            hardware_hash=hardware_hash,
+            ip_address=client_ip,
+            portal_source='CLAIMANT',
+        )
+        messages.success(
+            request,
+            f"Contact logged under Incident {inc_id}. Our Security Desk has received your details for review."
+        )
+        return redirect('vault:claimant_login')
+
+    is_vpn, vpn_msg = check_vpn_or_proxy(request)
+    if is_vpn:
+        return render(request, 'registration/claimant_login.html', {
+            'vpn_blocked': True,
+            'vpn_message': vpn_msg,
+        })
+
+    lock_state = evaluate_lockout_state(
+        user=None,
+        device_hash=device_hash,
+        ip_address=client_ip,
+        hardware_hash=hardware_hash,
+    )
+    if lock_state['locked']:
+        if request.method == 'POST':
+            return redirect('vault:claimant_login')
+        return render(request, 'registration/claimant_login.html', {'lockout_state': lock_state})
+
     if request.method == 'POST':
         username = request.POST.get('username', '').strip()
         password = request.POST.get('password', '').strip()
 
+        if is_honeypot_triggered(request):
+            record_failed_attempt(
+                request=request,
+                user=None,
+                identifier_entered=username or 'BOT_HONEYPOT',
+                failure_stage='HONEYPOT',
+                device_hash=device_hash,
+                ip_address=client_ip,
+                hardware_hash=hardware_hash,
+                portal_source='CLAIMANT',
+                client_timezone=client_tz,
+                honeypot_triggered=True,
+            )
+            return redirect('vault:claimant_login')
+
         user = authenticate(request, username=username, password=password)
         if user is not None:
             grant = ClaimantAccessGrant.objects.filter(claimant_user=user, is_active=True).first()
-            
             if not grant:
                 messages.error(
-                    request, 
+                    request,
                     "No active claimant docket found for these credentials. "
                     "If you are a citizen vault owner, please sign in via the Citizen Portal."
                 )
-                return render(request, 'registration/claimant_login.html')
+                return redirect('vault:claimant_login')
 
+            record_successful_login(request, user, device_hash, client_ip, hardware_hash=hardware_hash)
             login(request, user)
             request.session[f'claimant_vault_{grant.access_token}'] = {
                 'grant_id': grant.id,
@@ -1027,9 +1090,28 @@ def claimant_login_view(request):
             request.session['active_claimant_token'] = grant.access_token
             return redirect('vault:claimant_vault', access_token=grant.access_token)
         else:
-            messages.error(request, "Invalid Claimant ID or Access Key. Please check your credentials.")
+            outcome = record_failed_attempt(
+                request=request,
+                user=None,
+                identifier_entered=username,
+                failure_stage='PASSWORD',
+                device_hash=device_hash,
+                ip_address=client_ip,
+                hardware_hash=hardware_hash,
+                portal_source='CLAIMANT',
+                client_timezone=client_tz,
+            )
+            if outcome['locked']:
+                return redirect('vault:claimant_login')
+            messages.error(
+                request,
+                "Invalid Claimant ID or Access Key. This production portal is actively monitored — verify your details carefully before trying again."
+            )
+            return redirect('vault:claimant_login')
 
-    return render(request, 'registration/claimant_login.html')
+    return render(request, 'registration/claimant_login.html', {
+        'escalation_warning': lock_state.get('escalation_warning', ''),
+    })
 
 
 def claimant_vault_view(request, access_token):
@@ -1470,10 +1552,31 @@ def login_view(request):
     next_url = request.POST.get('next') or request.GET.get('next') or '/dashboard/'
     client_ip = get_real_client_ip(request)
     device_hash = get_device_fingerprint_hash(request)
+    hardware_hash = get_hardware_fingerprint_hash(request)
+    client_tz = get_client_timezone(request)
 
     login_redirect_url = reverse('vault:login')
     if next_url and next_url != '/dashboard/':
         login_redirect_url += f'?next={next_url}'
+
+    # Capture 'We Are Seeing You' modal phone & email submission while locked
+    if request.method == 'POST' and request.POST.get('action') == 'submit_lockout_callback':
+        phone = request.POST.get('callback_phone', '').strip()
+        email = request.POST.get('callback_email', '').strip()
+        inc_id = record_lockout_callback(
+            request=request,
+            phone=phone,
+            email=email,
+            device_hash=device_hash,
+            hardware_hash=hardware_hash,
+            ip_address=client_ip,
+            portal_source='CITIZEN',
+        )
+        messages.success(
+            request,
+            f"Contact logged under Incident {inc_id}. Our Security Desk has received your details for review."
+        )
+        return redirect(login_redirect_url)
 
     def redirect_with_lockout(lock_state, locked_user=None):
         """Post/Redirect/Get guard: clears POST history so reload/timer expiry never resubmits credentials."""
@@ -1493,7 +1596,7 @@ def login_view(request):
             'next': next_url,
         })
 
-    # 2. Persistent Lockout Check (Device/IP + any PRG-redirected Account Lock)
+    # 2. 4-Ring Persistent Lockout Check (IP + Hardware Silicon + Browser Device + Account)
     locked_user_id = request.session.get('login_lockout_user_id')
     session_locked_user = (
         CustomUser.objects.filter(id=locked_user_id).first()
@@ -1503,13 +1606,19 @@ def login_view(request):
         user=session_locked_user,
         device_hash=device_hash,
         ip_address=client_ip,
+        hardware_hash=hardware_hash,
     )
     if device_lock_state['locked']:
         if request.session.get('login_lockout_email_sent'):
             device_lock_state['email_sent'] = True
         if request.method == 'POST':
             return redirect(login_redirect_url)
-        dev_only_state = evaluate_lockout_state(user=None, device_hash=device_hash, ip_address=client_ip)
+        dev_only_state = evaluate_lockout_state(
+            user=None,
+            device_hash=device_hash,
+            ip_address=client_ip,
+            hardware_hash=hardware_hash,
+        )
         if not dev_only_state['locked']:
             request.session.pop('login_lockout_user_id', None)
             request.session.pop('login_lockout_email_sent', None)
@@ -1524,7 +1633,12 @@ def login_view(request):
     def prompt_single_saved_question(target_user):
         """Fetches 1 random question exclusively from the questions answered during registration."""
         saved_answers = list(target_user.security_answers.select_related('question').filter(question__is_active=True))
-        user_state = evaluate_lockout_state(user=target_user, device_hash=device_hash, ip_address=client_ip)
+        user_state = evaluate_lockout_state(
+            user=target_user,
+            device_hash=device_hash,
+            ip_address=client_ip,
+            hardware_hash=hardware_hash,
+        )
         esc_warning = user_state.get('escalation_warning') or device_lock_state.get('escalation_warning', '')
 
         if saved_answers:
@@ -1565,7 +1679,7 @@ def login_view(request):
                 'next': next_url,
             })
 
-        record_successful_login(request, target_user, device_hash, client_ip)
+        record_successful_login(request, target_user, device_hash, client_ip, hardware_hash=hardware_hash)
         login(request, target_user)
         messages.success(request, f"Welcome back, {target_user.first_name or target_user.username}!")
         return redirect(next_url)
@@ -1578,6 +1692,22 @@ def login_view(request):
             'escalation_warning': device_lock_state.get('escalation_warning', ''),
         })
 
+    # Invisible Automated Bot Honeypot Interception -> Instant Permanent Seal
+    if is_honeypot_triggered(request):
+        outcome = record_failed_attempt(
+            request=request,
+            user=None,
+            identifier_entered=(request.POST.get('username') or 'BOT_HONEYPOT').strip(),
+            failure_stage='HONEYPOT',
+            device_hash=device_hash,
+            ip_address=client_ip,
+            hardware_hash=hardware_hash,
+            portal_source='CITIZEN',
+            client_timezone=client_tz,
+            honeypot_triggered=True,
+        )
+        return redirect_with_lockout(outcome)
+
     action = request.POST.get('action')
 
     if action == 'verify_security_challenge':
@@ -1587,7 +1717,12 @@ def login_view(request):
             return redirect('vault:login')
 
         user = get_object_or_404(CustomUser, id=challenge_data.get('user_id'))
-        acc_lock = evaluate_lockout_state(user=user, device_hash=device_hash, ip_address=client_ip)
+        acc_lock = evaluate_lockout_state(
+            user=user,
+            device_hash=device_hash,
+            ip_address=client_ip,
+            hardware_hash=hardware_hash,
+        )
         if acc_lock['locked']:
             return redirect_with_lockout(acc_lock, locked_user=user)
 
@@ -1597,7 +1732,7 @@ def login_view(request):
         answer = request.POST.get('security_answer', '').strip()
 
         if user.verify_security_answer(question_key, answer):
-            record_successful_login(request, user, device_hash, client_ip)
+            record_successful_login(request, user, device_hash, client_ip, hardware_hash=hardware_hash)
             request.session.pop('login_security_challenge', None)
             request.session.pop('login_pending_user_id', None)
             login(request, user)
@@ -1611,13 +1746,16 @@ def login_view(request):
                 failure_stage='SECURITY_QUESTION',
                 device_hash=device_hash,
                 ip_address=client_ip,
+                hardware_hash=hardware_hash,
+                portal_source='CITIZEN',
+                client_timezone=client_tz,
             )
             if outcome['locked']:
                 return redirect_with_lockout(outcome, locked_user=user)
 
             messages.error(
                 request,
-                "Incorrect security answer (Warning 1 of 1). Check your answer carefully — your next failed attempt will immediately lock access for 1 hour."
+                "Incorrect security answer. This is a live production estate vault — verify your answer carefully before attempting again."
             )
             return render(request, 'registration/login.html', {
                 'challenge_required': True,
@@ -1680,15 +1818,18 @@ def login_view(request):
     username_or_card = request.POST.get('username', '').strip()
     password = request.POST.get('password', '').strip()
 
-    # Resolve by Ghana Card, Username, Email, OR Exact First + Last Name (with duplicate-name safeguard)
     matched_user, ambiguity_error = resolve_login_identifier(username_or_card)
     if ambiguity_error:
         messages.warning(request, ambiguity_error)
         return redirect(login_redirect_url)
 
-    # Check persistent PostgreSQL Account Lock BEFORE authenticating (unbypassable via VPN/cache clear)
     if matched_user and not (matched_user.is_superuser or matched_user.is_staff):
-        acc_lock = evaluate_lockout_state(user=matched_user, device_hash=device_hash, ip_address=client_ip)
+        acc_lock = evaluate_lockout_state(
+            user=matched_user,
+            device_hash=device_hash,
+            ip_address=client_ip,
+            hardware_hash=hardware_hash,
+        )
         if acc_lock['locked']:
             return redirect_with_lockout(acc_lock, locked_user=matched_user)
 
@@ -1721,7 +1862,6 @@ def login_view(request):
 
         return prompt_single_saved_question(user)
 
-    # Record failure against matched policyholder (if real) AND this device/IP
     tracked_user = matched_user if (matched_user and not (matched_user.is_superuser or matched_user.is_staff)) else None
     outcome = record_failed_attempt(
         request=request,
@@ -1730,6 +1870,9 @@ def login_view(request):
         failure_stage='PASSWORD',
         device_hash=device_hash,
         ip_address=client_ip,
+        hardware_hash=hardware_hash,
+        portal_source='CITIZEN',
+        client_timezone=client_tz,
     )
 
     if outcome['locked']:
@@ -1737,7 +1880,7 @@ def login_view(request):
 
     messages.error(
         request,
-        "Invalid credentials (Warning 1 of 1). Check your Caps Lock and details carefully — your next failed attempt will lock sign-in for 1 hour (escalating 1h → 2h → 4h → 8h → 24h → Permanent)."
+        "Invalid credentials. This is a live production national estate system — verify your details carefully. Repeated unsuccessful attempts immediately restrict access and preserve your network trace."
     )
     return redirect(login_redirect_url)
 
@@ -2843,8 +2986,8 @@ def lead_admin_dashboard_view(request):
             Q(is_permanently_locked=True) | Q(login_locked_until__gt=timezone.now())
         ).exclude(is_superuser=True).exclude(is_staff=True).count(),
         'locked_devices': DeviceLockout.objects.filter(
-            Q(is_permanently_locked=True) | Q(locked_until__gt=timezone.now()) | Q(lockout_strikes__gte=1)
-        ).order_by('-updated_at')[:40],
+            Q(is_permanently_locked=True) | Q(locked_until__gt=timezone.now()) | Q(lockout_strikes__gte=1) | Q(honeypot_triggered=True) | Q(failed_attempts__gte=2)
+        ).order_by('-updated_at')[:50],
         'locked_devices_count': DeviceLockout.objects.filter(
             Q(is_permanently_locked=True) | Q(locked_until__gt=timezone.now())
         ).count(),
@@ -2856,9 +2999,9 @@ def lead_admin_dashboard_view(request):
 @login_required
 @lead_admin_required
 def developer_unlock_account_view(request, user_id):
-    """Strictly Superuser (Lead Developer) endpoint to clear a policyholder lockout and start fresh."""
-    if not request.user.is_superuser:
-        return JsonResponse({'status': 'error', 'message': 'Strictly Lead Developer (Superuser) clearance required.'}, status=403)
+    """Strictly Master Key Holder (Wolf) endpoint — Lead Admins are read-only."""
+    if not is_master_key_holder(request.user):
+        return JsonResponse({'status': 'error', 'message': 'Strictly Master Key Holder clearance required via Django Admin.'}, status=403)
     if request.method != 'POST':
         return JsonResponse({'status': 'error', 'message': 'POST method required.'}, status=405)
 
@@ -2874,9 +3017,9 @@ def developer_unlock_account_view(request, user_id):
 @login_required
 @lead_admin_required
 def developer_unlock_device_view(request, lock_id):
-    """Strictly Superuser (Lead Developer) endpoint to clear a locked browser/IP device record."""
-    if not request.user.is_superuser:
-        return JsonResponse({'status': 'error', 'message': 'Strictly Lead Developer (Superuser) clearance required.'}, status=403)
+    """Strictly Master Key Holder (Wolf) endpoint — Lead Admins are read-only."""
+    if not is_master_key_holder(request.user):
+        return JsonResponse({'status': 'error', 'message': 'Strictly Master Key Holder clearance required via Django Admin.'}, status=403)
     if request.method != 'POST':
         return JsonResponse({'status': 'error', 'message': 'POST method required.'}, status=405)
 
@@ -2890,9 +3033,9 @@ def developer_unlock_device_view(request, lock_id):
 @login_required
 @lead_admin_required
 def toggle_vpn_blocker_view(request):
-    """Strictly Superuser toggle for site-wide VPN/Proxy/Tor blocking."""
-    if not request.user.is_superuser:
-        return JsonResponse({'status': 'error', 'message': 'Strictly Lead Developer (Superuser) clearance required.'}, status=403)
+    """Strictly Master Key Holder (Wolf) endpoint — Lead Admins are read-only."""
+    if not is_master_key_holder(request.user):
+        return JsonResponse({'status': 'error', 'message': 'Strictly Master Key Holder clearance required via Django Admin.'}, status=403)
     if request.method != 'POST':
         return JsonResponse({'status': 'error', 'message': 'POST method required.'}, status=405)
 
@@ -3162,9 +3305,11 @@ def update_policy_status_view(request, policy_id):
 # Dedicated Admin Authentication Views
 # ====================================================
 
+@never_cache
 def admin_login_view(request):
     """
-    Unified toggleable administration login portal for Lead Admin and Normal Admin.
+    Unified toggleable administration login portal for Lead Admin and Normal Admin,
+    shielded by the 4-ring IP/Hardware/Device lockout, VPN blocker, and bot honeypot.
     """
     requested_role = request.GET.get('role', '').strip().lower()
 
@@ -3184,16 +3329,77 @@ def admin_login_view(request):
                 request.session['active_admin_role'] = 'STAFF'
                 return redirect('vault:staff_admin_dashboard')
 
+    client_ip = get_real_client_ip(request)
+    device_hash = get_device_fingerprint_hash(request)
+    hardware_hash = get_hardware_fingerprint_hash(request)
+    client_tz = get_client_timezone(request)
+
+    if request.method == 'POST' and request.POST.get('action') == 'submit_lockout_callback':
+        phone = request.POST.get('callback_phone', '').strip()
+        email = request.POST.get('callback_email', '').strip()
+        inc_id = record_lockout_callback(
+            request=request,
+            phone=phone,
+            email=email,
+            device_hash=device_hash,
+            hardware_hash=hardware_hash,
+            ip_address=client_ip,
+            portal_source='ADMIN',
+        )
+        messages.success(
+            request,
+            f"Contact logged under Incident {inc_id}. Our Security Desk has received your details for review."
+        )
+        return redirect('vault:admin_login')
+
+    is_vpn, vpn_msg = check_vpn_or_proxy(request)
+    if is_vpn:
+        return render(request, 'admin_login.html', {
+            'target_role': requested_role or 'lead',
+            'vpn_blocked': True,
+            'vpn_message': vpn_msg,
+        })
+
+    lock_state = evaluate_lockout_state(
+        user=None,
+        device_hash=device_hash,
+        ip_address=client_ip,
+        hardware_hash=hardware_hash,
+    )
+    if lock_state['locked']:
+        if request.method == 'POST':
+            return redirect('vault:admin_login')
+        return render(request, 'admin_login.html', {
+            'target_role': requested_role or 'lead',
+            'lockout_state': lock_state,
+        })
+
     if request.method == 'POST':
         admin_role = request.POST.get('admin_role', 'lead').strip()
         username = request.POST.get('username', '').strip()
         password = request.POST.get('password', '').strip()
+
+        if is_honeypot_triggered(request):
+            record_failed_attempt(
+                request=request,
+                user=None,
+                identifier_entered=username or 'BOT_HONEYPOT',
+                failure_stage='HONEYPOT',
+                device_hash=device_hash,
+                ip_address=client_ip,
+                hardware_hash=hardware_hash,
+                portal_source='ADMIN',
+                client_timezone=client_tz,
+                honeypot_triggered=True,
+            )
+            return redirect('vault:admin_login')
 
         user = authenticate(request, username=username, password=password)
 
         if user is not None:
             if admin_role == 'lead':
                 if user.is_superuser:
+                    record_successful_login(request, user, device_hash, client_ip, hardware_hash=hardware_hash)
                     login(request, user)
                     request.session['active_admin_role'] = 'LEAD'
                     return redirect('vault:lead_admin_dashboard')
@@ -3201,16 +3407,37 @@ def admin_login_view(request):
                     messages.error(request, "Access Denied: Superuser root privileges required for Lead Admin.")
             else:
                 if user.is_staff or user.is_superuser:
+                    record_successful_login(request, user, device_hash, client_ip, hardware_hash=hardware_hash)
                     login(request, user)
                     request.session['active_admin_role'] = 'STAFF'
                     return redirect('vault:staff_admin_dashboard')
                 else:
                     messages.error(request, "Access Denied: Staff clearance required for Normal Admin.")
-        else:
-            messages.error(request, "Invalid administrator credentials. Please check your username and password.")
+
+        outcome = record_failed_attempt(
+            request=request,
+            user=None,
+            identifier_entered=username,
+            failure_stage='PASSWORD',
+            device_hash=device_hash,
+            ip_address=client_ip,
+            hardware_hash=hardware_hash,
+            portal_source='ADMIN',
+            client_timezone=client_tz,
+        )
+        if outcome['locked']:
+            return redirect('vault:admin_login')
+
+        if user is None:
+            messages.error(
+                request,
+                "Invalid administrator credentials. Unauthorized access attempts to this restricted gateway are actively traced and logged."
+            )
+        return redirect('vault:admin_login')
 
     context = {
         'target_role': requested_role or 'lead',
+        'escalation_warning': lock_state.get('escalation_warning', ''),
     }
     return render(request, 'admin_login.html', context)
 

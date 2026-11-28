@@ -181,28 +181,49 @@
       {% endfor %}
     {% endif %}
 
-    <!-- Unified Login Form -->
-    <form method="POST" action="{% url 'vault:admin_login' %}">
-      {% csrf_token %}
-      <input type="hidden" name="admin_role" id="admin_role_input" value="lead">
-
-      <div class="admin-input-group">
-        <label class="admin-input-label" id="username-label">Lead Admin Username</label>
-        <input type="text" name="username" class="admin-input-field" required autofocus placeholder="Enter root administrative ID">
+    {% if vpn_blocked %}
+      <div style="background: rgba(239, 68, 68, 0.14); border: 1.5px solid #EF4444; border-radius: 14px; padding: 1.25rem; text-align: center; margin-bottom: 1rem;">
+        <div style="font-size: 2rem; margin-bottom: 0.4rem;">🛡️</div>
+        <h3 style="margin: 0 0 0.4rem; font-size: 1.05rem; font-weight: 900; color: #FFFFFF;">VPN / Proxy Connection Blocked</h3>
+        <p style="margin: 0 0 0.9rem; font-size: 0.8rem; color: #FCA5A5; line-height: 1.5;">{{ vpn_message }}</p>
+        <button type="button" onclick="window.location.replace(window.location.pathname + window.location.search)" class="btn-admin-submit" style="margin-top: 0;">🔄 I Disabled My VPN — Retry</button>
       </div>
+    {% elif lockout_state and lockout_state.locked %}
+      {% url 'vault:admin_login' as admin_portal_url %}
+      {% include 'registration/_fortress_lockout_card.html' with portal_action_url=admin_portal_url %}
+    {% else %}
+      {% if escalation_warning %}
+        <div style="background: rgba(245, 158, 11, 0.18); border: 1px solid #F59E0B; color: #FCD34D; padding: 0.75rem 1rem; border-radius: 10px; font-size: 0.78rem; font-weight: 700; margin-bottom: 1.15rem;">
+          ⚠️ {{ escalation_warning }}
+        </div>
+      {% endif %}
+      <!-- Unified Login Form -->
+      <form method="POST" action="{% url 'vault:admin_login' %}">
+        {% csrf_token %}
+        <input type="hidden" name="admin_role" id="admin_role_input" value="lead">
+        <input type="hidden" name="device_fingerprint" class="device-fp-input" value="">
+        <input type="hidden" name="hardware_fingerprint" class="hardware-fp-input" value="">
+        <input type="hidden" name="client_timezone" class="client-tz-input" value="">
+        <input type="text" name="company_website_url" class="eyes-honeypot" tabindex="-1" autocomplete="off" aria-hidden="true" value="">
 
-      <div class="admin-input-group" style="margin-bottom: 1.5rem;">
-        <label class="admin-input-label">Password</label>
-        <input type="password" name="password" class="admin-input-field" required placeholder="••••••••••••">
-      </div>
+        <div class="admin-input-group">
+          <label class="admin-input-label" id="username-label">Lead Admin Username</label>
+          <input type="text" name="username" class="admin-input-field" required autofocus placeholder="Enter root administrative ID">
+        </div>
 
-      <button type="submit" class="btn-admin-submit" id="submit-btn">
-        Authenticate Lead Admin ➔
-      </button>
-    </form>
+        <div class="admin-input-group" style="margin-bottom: 1.5rem;">
+          <label class="admin-input-label">Password</label>
+          <input type="password" name="password" class="admin-input-field" required placeholder="••••••••••••">
+        </div>
+
+        <button type="submit" class="btn-admin-submit" id="submit-btn">
+          Authenticate Lead Admin ➔
+        </button>
+      </form>
+    {% endif %}
 
     <div style="margin-top: 1.75rem; text-align: center; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 1.1rem; font-size: 0.75rem; color: #64748B;">
-      <span>🔒 All administrative sessions are recorded under Act 843 Statutory Compliance.</span>
+      <span>🛡️ <strong>RESTRICTED PRODUCTION GATEWAY:</strong> Unauthorized access attempts are traced to your network and location and sealed under Ghana's Cybersecurity Act, 2020 (Act 1038).</span>
     </div>
 
   </div>
@@ -262,4 +283,7 @@
     switchAdminMode(requestedRole);
   });
 </script>
+
+{% url 'vault:admin_login' as admin_portal_url %}
+{% include 'registration/_fortress_eyes_modal_and_js.html' with portal_action_url=admin_portal_url %}
 {% endblock %}

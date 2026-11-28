@@ -29,7 +29,7 @@ from .models import (
     UserSecurityAnswer,
     UserSubscription,
 )
-from .security_engine import developer_release_account_lockout
+from .security_engine import developer_release_account_lockout, is_master_key_holder
 
 # Custom Django Admin Header & Titles
 admin.site.site_header = "InheritanceBox Administration"
@@ -164,7 +164,7 @@ class CustomUserAdmin(UserAdmin):
 
     def get_actions(self, request):
         actions = super().get_actions(request)
-        if not request.user.is_superuser:
+        if not is_master_key_holder(request.user):
             actions.pop("release_login_lockouts", None)
         return actions
 
@@ -185,7 +185,7 @@ class CustomUserAdmin(UserAdmin):
             "lockout_reason",
         ]
         readonly.extend(telemetry_fields)
-        if not request.user.is_superuser:
+        if not is_master_key_holder(request.user):
             readonly.extend(lockout_fields)
         return tuple(dict.fromkeys(readonly))
 
@@ -261,10 +261,10 @@ class CustomUserAdmin(UserAdmin):
 
     @admin.action(description="🔓 Release Login Lockouts (Fresh Slate + Send Email — Lead Developer Only)")
     def release_login_lockouts(self, request, queryset):
-        if not request.user.is_superuser:
+        if not is_master_key_holder(request.user):
             self.message_user(
                 request,
-                "Access Denied: Strictly Lead Developer (Superuser) clearance is required to release security lockouts.",
+                "Access Denied: Strictly the Master Key Holder (Wolf) can release security lockouts.",
                 level=messages.ERROR,
             )
             return
@@ -841,7 +841,7 @@ class PlatformConfigurationAdmin(admin.ModelAdmin):
 
     def get_readonly_fields(self, request, obj=None):
         readonly = list(super().get_readonly_fields(request, obj))
-        if not request.user.is_superuser:
+        if not is_master_key_holder(request.user):
             readonly.extend([
                 "security_block_vpn_enabled",
                 "security_anti_inspect_enabled",
@@ -1320,28 +1320,83 @@ class FamilyMemberAdmin(admin.ModelAdmin):
 @admin.register(DeviceLockout)
 class DeviceLockoutAdmin(admin.ModelAdmin):
     list_display = (
+        "incident_id",
         "ip_address",
-        "device_hash_short",
+        "location_and_map",
+        "geo_isp",
         "lock_state_badge",
-        "failed_attempts",
-        "last_target_identifier",
-        "locked_until",
+        "callback_contact",
+        "possible_known_identity",
         "updated_at",
     )
-    list_filter = ("is_permanently_locked", "lockout_strikes", "updated_at")
-    search_fields = ("ip_address", "device_hash", "last_target_identifier", "user_agent")
-    readonly_fields = ("device_hash", "ip_address", "user_agent", "last_target_identifier", "last_failed_attempt_at", "created_at", "updated_at")
+    list_filter = ("is_permanently_locked", "honeypot_triggered", "timezone_spoof_suspected", "geo_country", "updated_at")
+    search_fields = (
+        "incident_id",
+        "ip_address",
+        "device_hash",
+        "hardware_hash",
+        "last_target_identifier",
+        "geo_city",
+        "geo_isp",
+        "possible_known_identity",
+        "callback_phone",
+        "callback_email",
+    )
+    readonly_fields = (
+        "incident_id",
+        "device_hash",
+        "hardware_hash",
+        "ip_address",
+        "geo_country",
+        "geo_region",
+        "geo_city",
+        "geo_isp",
+        "geo_asn",
+        "geo_lat",
+        "geo_lon",
+        "client_timezone",
+        "timezone_spoof_suspected",
+        "honeypot_triggered",
+        "possible_known_identity",
+        "callback_phone",
+        "callback_email",
+        "user_agent",
+        "last_target_identifier",
+        "last_failed_attempt_at",
+        "created_at",
+        "updated_at",
+    )
     actions = ["clear_selected_device_lockouts"]
 
-    def device_hash_short(self, obj):
-        return format_html(
-            '<span style="font-family: monospace; color: #0284C7; font-weight: 700;">{}…</span>',
-            (obj.device_hash or "")[:12],
-        )
-    device_hash_short.short_description = "Device Hash"
+    def location_and_map(self, obj):
+        loc = obj.geo_location_display
+        spoof = " 🚨SPOOF" if obj.timezone_spoof_suspected else ""
+        if obj.maps_url:
+            return format_html(
+                '{} <a href="{}" target="_blank" style="color:#0284C7;font-weight:800;text-decoration:none;">📍Map</a><span style="color:#DC2626;font-weight:800;">{}</span>',
+                loc,
+                obj.maps_url,
+                spoof,
+            )
+        return format_html('{}<span style="color:#DC2626;font-weight:800;">{}</span>', loc, spoof)
+    location_and_map.short_description = "Traced Location"
+
+    def callback_contact(self, obj):
+        if obj.callback_phone or obj.callback_email:
+            return format_html(
+                '<span style="color:#0284C7;font-weight:700;">{} | {}</span>',
+                obj.callback_phone or "--",
+                obj.callback_email or "--",
+            )
+        return mark_safe('<span style="color:#94A3B8;">--</span>')
+    callback_contact.short_description = "Modal Contact"
 
     def lock_state_badge(self, obj):
         now = timezone.now()
+        if obj.honeypot_triggered:
+            return mark_safe(
+                '<span style="background: #7F1D1D; color: #FFFFFF; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem;">🍯 BOT BAN</span>'
+            )
         if obj.is_permanently_locked or obj.lockout_strikes >= 2:
             return mark_safe(
                 '<span style="background: #FEE2E2; color: #DC2626; border: 1px solid #EF4444; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem;">⛔ PERMANENT</span>'
@@ -1359,14 +1414,14 @@ class DeviceLockoutAdmin(admin.ModelAdmin):
 
     def get_actions(self, request):
         actions = super().get_actions(request)
-        if not request.user.is_superuser:
+        if not is_master_key_holder(request.user):
             actions.pop("clear_selected_device_lockouts", None)
         return actions
 
-    @admin.action(description="🔓 Unblock & Delete Selected Device/IP Lockouts (Lead Developer Only)")
+    @admin.action(description="🔓 Unblock & Delete Selected Device/IP Lockouts (Master Key Holder Only)")
     def clear_selected_device_lockouts(self, request, queryset):
-        if not request.user.is_superuser:
-            self.message_user(request, "Strictly Superuser clearance required.", level=messages.ERROR)
+        if not is_master_key_holder(request.user):
+            self.message_user(request, "Strictly Master Key Holder (Wolf) clearance required.", level=messages.ERROR)
             return
         count = queryset.count()
         queryset.delete()
@@ -1376,41 +1431,61 @@ class DeviceLockoutAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
-        return request.user.is_superuser
+        return is_master_key_holder(request.user)
 
     def has_delete_permission(self, request, obj=None):
-        return request.user.is_superuser
+        return is_master_key_holder(request.user)
 
 
 @admin.register(LoginSecurityLog)
 class LoginSecurityLogAdmin(admin.ModelAdmin):
     list_display = (
         "created_at",
+        "incident_id",
+        "portal_source",
         "target_display",
-        "failure_stage",
-        "device_trust_badge",
         "action_badge",
         "ip_address",
-        "device_hash_short",
+        "geo_location",
+        "geo_isp",
+        "possible_known_identity",
     )
-    list_filter = ("failure_stage", "is_known_device", "resulting_action", "created_at")
+    list_filter = ("portal_source", "failure_stage", "honeypot_triggered", "timezone_spoof_suspected", "is_known_device", "resulting_action", "created_at")
     search_fields = (
+        "incident_id",
         "identifier_entered",
         "ip_address",
         "device_hash",
+        "hardware_hash",
+        "geo_location",
+        "geo_isp",
+        "possible_known_identity",
+        "callback_phone",
+        "callback_email",
         "user__username",
-        "user__email",
         "user__ghana_card_number",
     )
     readonly_fields = (
+        "incident_id",
+        "portal_source",
         "user",
         "identifier_entered",
         "ip_address",
         "device_hash",
+        "hardware_hash",
         "user_agent",
         "failure_stage",
         "is_known_device",
         "resulting_action",
+        "honeypot_triggered",
+        "geo_location",
+        "geo_isp",
+        "geo_coords",
+        "client_timezone",
+        "timezone_spoof_suspected",
+        "possible_known_identity",
+        "callback_phone",
+        "callback_email",
         "created_at",
     )
 
@@ -1419,20 +1494,6 @@ class LoginSecurityLogAdmin(admin.ModelAdmin):
             return format_html("<strong>@{}</strong>", obj.user.username)
         return format_html('<span style="color: #64748B;">(Unmatched) {}</span>', obj.identifier_entered or "--")
     target_display.short_description = "Target / Typed"
-
-    def device_trust_badge(self, obj):
-        if not obj.user:
-            return mark_safe(
-                '<span style="background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 0.72rem;">Gibberish / Fake</span>'
-            )
-        if obj.is_known_device:
-            return mark_safe(
-                '<span style="background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem;">✓ Known Device</span>'
-            )
-        return mark_safe(
-            '<span style="background: #FEE2E2; color: #DC2626; border: 1px solid #EF4444; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem;">⚠️ Stranger Device</span>'
-        )
-    device_trust_badge.short_description = "Device Trust"
 
     def action_badge(self, obj):
         if "PERMANENT" in (obj.resulting_action or ""):
@@ -1451,13 +1512,6 @@ class LoginSecurityLogAdmin(admin.ModelAdmin):
         )
     action_badge.short_description = "Outcome"
 
-    def device_hash_short(self, obj):
-        return format_html(
-            '<span style="font-family: monospace; color: #64748B;">{}…</span>',
-            (obj.device_hash or "")[:10],
-        )
-    device_hash_short.short_description = "Device Hash"
-
     def has_add_permission(self, request):
         return False
 
@@ -1465,7 +1519,7 @@ class LoginSecurityLogAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
-        return request.user.is_superuser
+        return is_master_key_holder(request.user)
 
 
 @admin.register(IPReputationCache)
@@ -1473,13 +1527,19 @@ class IPReputationCacheAdmin(admin.ModelAdmin):
     list_display = (
         "ip_address",
         "verdict_badge",
+        "city_name",
+        "country_name",
+        "isp_name",
         "provider_type",
-        "country_code",
         "checked_at",
     )
     list_filter = ("is_vpn_or_proxy", "provider_type", "country_code", "checked_at")
-    search_fields = ("ip_address", "provider_type", "country_code")
-    readonly_fields = ("ip_address", "is_vpn_or_proxy", "provider_type", "country_code", "checked_at")
+    search_fields = ("ip_address", "provider_type", "country_code", "country_name", "city_name", "isp_name")
+    readonly_fields = (
+        "ip_address", "is_vpn_or_proxy", "provider_type", "country_code",
+        "country_name", "region_name", "city_name", "isp_name", "asn",
+        "latitude", "longitude", "ip_timezone", "checked_at",
+    )
     actions = ["purge_cached_ips"]
 
     def verdict_badge(self, obj):
@@ -1494,14 +1554,14 @@ class IPReputationCacheAdmin(admin.ModelAdmin):
 
     def get_actions(self, request):
         actions = super().get_actions(request)
-        if not request.user.is_superuser:
+        if not is_master_key_holder(request.user):
             actions.pop("purge_cached_ips", None)
         return actions
 
-    @admin.action(description="🔄 Purge Selected IP Verdicts (Force Fresh VPN Lookup)")
+    @admin.action(description="🔄 Purge Selected IP Verdicts (Master Key Holder Only)")
     def purge_cached_ips(self, request, queryset):
-        if not request.user.is_superuser:
-            self.message_user(request, "Strictly Superuser clearance required.", level=messages.ERROR)
+        if not is_master_key_holder(request.user):
+            self.message_user(request, "Strictly Master Key Holder (Wolf) clearance required.", level=messages.ERROR)
             return
         count = queryset.count()
         queryset.delete()
@@ -1511,7 +1571,7 @@ class IPReputationCacheAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
-        return request.user.is_superuser
+        return is_master_key_holder(request.user)
 
     def has_delete_permission(self, request, obj=None):
-        return request.user.is_superuser
+        return is_master_key_holder(request.user)
