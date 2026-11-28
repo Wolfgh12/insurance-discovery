@@ -532,10 +532,87 @@ def _get_matching_device_records(device_hash=None, hardware_hash=None, ip_addres
     return list(DeviceLockout.objects.filter(q).order_by("-is_permanently_locked", "-locked_until", "-failed_attempts", "-updated_at"))
 
 
-def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardware_hash=None):
+def _backfill_lockout_trace(rec, fallback_ip=None, request=None):
+    """
+    Self-heals pre-migration or timed-out DeviceLockout rows in place so active lock cards
+    never display 'SEALED' or 'Trace Pending' when an Incident ID or geolocation is blank.
+    """
+    if not rec:
+        return
+    dirty_fields = []
+
+    if not rec.incident_id:
+        rec.incident_id = generate_incident_id()
+        dirty_fields.append("incident_id")
+
+    missing_geo = not (rec.geo_city or rec.geo_region or rec.geo_country) or not rec.geo_isp
+    if missing_geo:
+        target_ip = rec.ip_address or fallback_ip
+        geo = resolve_ip_intelligence(request, target_ip)
+        if geo.get("country") and not rec.geo_country:
+            rec.geo_country = geo["country"][:80]
+            dirty_fields.append("geo_country")
+        if geo.get("region") and not rec.geo_region:
+            rec.geo_region = geo["region"][:100]
+            dirty_fields.append("geo_region")
+        if geo.get("city") and not rec.geo_city:
+            rec.geo_city = geo["city"][:100]
+            dirty_fields.append("geo_city")
+        if geo.get("isp") and not rec.geo_isp:
+            rec.geo_isp = geo["isp"][:150]
+            dirty_fields.append("geo_isp")
+        if geo.get("asn") and not rec.geo_asn:
+            rec.geo_asn = geo["asn"][:80]
+            dirty_fields.append("geo_asn")
+        if geo.get("lat") and not rec.geo_lat:
+            rec.geo_lat = geo["lat"][:30]
+            dirty_fields.append("geo_lat")
+        if geo.get("lon") and not rec.geo_lon:
+            rec.geo_lon = geo["lon"][:30]
+            dirty_fields.append("geo_lon")
+
+    if dirty_fields:
+        rec.save(update_fields=dirty_fields)
+
+
+def _resolve_active_trace_fields(rec, user=None, ip_address=None, request=None):
+    """Returns guaranteed (incident_id, geo_location, geo_isp) for any active lock screen."""
+    if rec:
+        _backfill_lockout_trace(rec, fallback_ip=ip_address, request=request)
+        inc_id = rec.incident_id or generate_incident_id()
+        loc = rec.geo_location_display
+        isp = rec.geo_isp or ""
+        if loc != "Trace Pending" and isp:
+            return inc_id, loc, isp
+        geo = resolve_ip_intelligence(request, rec.ip_address or ip_address)
+        return (
+            inc_id,
+            loc if loc != "Trace Pending" else geo["location_label"],
+            isp or geo["isp"] or "Traced Network Provider",
+        )
+
+    inc_id = ""
+    if user:
+        last_log = (
+            LoginSecurityLog.objects.filter(user=user)
+            .exclude(incident_id__isnull=True)
+            .exclude(incident_id="")
+            .order_by("-created_at")
+            .first()
+        )
+        if last_log:
+            inc_id = last_log.incident_id
+    if not inc_id:
+        inc_id = generate_incident_id()
+    target_ip = (user.last_failed_ip if user and user.last_failed_ip else None) or ip_address
+    geo = resolve_ip_intelligence(request, target_ip)
+    return inc_id, geo["location_label"], geo["isp"] or "Traced Network Provider"
+
+
+def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardware_hash=None, request=None):
     """
     Evaluates all 4 rings (Policyholder Account + IP Address + Cross-Browser Hardware Silicon + Browser Device).
-    If ANY ring is locked, returns the strictest active lock state immediately.
+    If ANY ring is locked, self-heals any blank trace fields and returns the strictest active lock immediately.
     """
     now = timezone.now()
     active_fails = 0
@@ -547,14 +624,14 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
         ip_address=ip_address,
     )
     primary_rec = records[0] if records else None
-    incident_id = (primary_rec.incident_id if primary_rec and primary_rec.incident_id else "")
-    geo_location = (primary_rec.geo_location_display if primary_rec else "")
-    geo_isp = (primary_rec.geo_isp if primary_rec and primary_rec.geo_isp else "")
     callback_submitted = any(bool(r.callback_phone or r.callback_email) for r in records)
 
     # Ring 4: Policyholder Account Lock (Superusers/Staff are exempt from account-level lock)
     if user and not (user.is_superuser or user.is_staff):
         if user.is_permanently_locked or user.lockout_strikes >= 2 or user.failed_login_attempts >= 7:
+            inc_id, geo_location, geo_isp = _resolve_active_trace_fields(
+                primary_rec, user=user, ip_address=ip_address, request=request
+            )
             meta = _tier_meta(7, is_permanent=True)
             return {
                 "locked": True,
@@ -564,7 +641,7 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
                 "in_probation": False,
                 "failed_attempts": user.failed_login_attempts,
                 "email_sent": bool(user.email),
-                "incident_id": incident_id or "SEALED",
+                "incident_id": inc_id,
                 "geo_location": geo_location,
                 "geo_isp": geo_isp,
                 "callback_submitted": callback_submitted,
@@ -575,6 +652,9 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
         if user.login_locked_until and user.login_locked_until > now:
             secs = max(1, int((user.login_locked_until - now).total_seconds()))
             tier_fails = max(2, min(6, user.failed_login_attempts or 2))
+            inc_id, geo_location, geo_isp = _resolve_active_trace_fields(
+                primary_rec, user=user, ip_address=ip_address, request=request
+            )
             meta = _tier_meta(tier_fails, is_permanent=False)
             return {
                 "locked": True,
@@ -584,7 +664,7 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
                 "in_probation": False,
                 "failed_attempts": tier_fails,
                 "email_sent": bool(user.email),
-                "incident_id": incident_id or "SEALED",
+                "incident_id": inc_id,
                 "geo_location": geo_location,
                 "geo_isp": geo_isp,
                 "callback_submitted": callback_submitted,
@@ -603,6 +683,9 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
     for rec in records:
         active_fails = max(active_fails, rec.failed_attempts)
         if rec.is_permanently_locked or rec.lockout_strikes >= 2 or rec.failed_attempts >= 7 or rec.honeypot_triggered:
+            inc_id, geo_location, geo_isp = _resolve_active_trace_fields(
+                rec, user=user, ip_address=ip_address, request=request
+            )
             meta = _tier_meta(7, is_permanent=True, honeypot=rec.honeypot_triggered)
             return {
                 "locked": True,
@@ -612,9 +695,9 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
                 "in_probation": False,
                 "failed_attempts": rec.failed_attempts,
                 "email_sent": bool(user and user.email),
-                "incident_id": rec.incident_id or incident_id or "SEALED",
-                "geo_location": rec.geo_location_display,
-                "geo_isp": rec.geo_isp or "",
+                "incident_id": inc_id,
+                "geo_location": geo_location,
+                "geo_isp": geo_isp,
                 "callback_submitted": callback_submitted,
                 "reason": (
                     "Automated intrusion activity was intercepted and permanently sealed."
@@ -633,6 +716,9 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
 
     if best_timed_rec:
         tier_fails = max(2, min(6, max(active_fails, best_timed_rec.failed_attempts or 2)))
+        inc_id, geo_location, geo_isp = _resolve_active_trace_fields(
+            best_timed_rec, user=user, ip_address=ip_address, request=request
+        )
         meta = _tier_meta(tier_fails, is_permanent=False)
         return {
             "locked": True,
@@ -642,9 +728,9 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
             "in_probation": False,
             "failed_attempts": tier_fails,
             "email_sent": bool(user and user.email),
-            "incident_id": best_timed_rec.incident_id or incident_id or "SEALED",
-            "geo_location": best_timed_rec.geo_location_display,
-            "geo_isp": best_timed_rec.geo_isp or "",
+            "incident_id": inc_id,
+            "geo_location": geo_location,
+            "geo_isp": geo_isp,
             "callback_submitted": callback_submitted,
             "reason": "Access from this device and network has been temporarily locked following repeated unsuccessful sign-in attempts.",
             **meta,
@@ -672,7 +758,6 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
         "escalation_warning": escalation_warning,
         "reason": "",
     }
-
 
 def record_failed_attempt(
     request,
