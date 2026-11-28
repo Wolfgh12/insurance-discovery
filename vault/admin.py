@@ -1,10 +1,9 @@
 import secrets
 import requests
 from django.conf import settings
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin
 from django.db.models import Q
-from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from .models import (
@@ -14,10 +13,13 @@ from .models import (
     ClaimantAccessGrant,
     ContactInquiry,
     CustomUser,
+    DeviceLockout,
     EmergencyContact,
     EstateDocument,
     FamilyMember,
+    IPReputationCache,
     InsuranceCompany,
+    LoginSecurityLog,
     MilestonePrompt,
     PlatformConfiguration,
     PolicyClaim,
@@ -26,6 +28,7 @@ from .models import (
     UserSecurityAnswer,
     UserSubscription,
 )
+from .security_engine import developer_release_account_lockout
 
 # Custom Django Admin Header & Titles
 admin.site.site_header = "InheritanceBox Administration"
@@ -62,10 +65,13 @@ class CustomUserAdmin(UserAdmin):
         "email",
         "admin_role_badge",
         "account_status_badge",
+        "login_lockout_badge",
         "ghana_card_number",
         "phone_number",
     )
     list_filter = (
+        "is_permanently_locked",
+        "lockout_strikes",
         "account_status",
         "is_superuser",
         "is_staff",
@@ -80,9 +86,11 @@ class CustomUserAdmin(UserAdmin):
         "ghana_card_number",
         "phone_number",
         "suspension_reason",
+        "last_failed_ip",
     )
-    ordering = ("-is_superuser", "-is_staff", "username")
+    ordering = ("-is_permanently_locked", "-is_superuser", "-is_staff", "username")
     actions = [
+        "release_login_lockouts",
         "suspend_selected_users",
         "terminate_selected_users",
         "reactivate_selected_users",
@@ -110,6 +118,24 @@ class CustomUserAdmin(UserAdmin):
                 "description": "Terminate, suspend, or reactivate clearance. Setting an account to Suspended or Terminated blocks authentication immediately.",
             },
         ),
+        (
+            "🔒 Login Lockout & Device Forensics (Lead Developer Only)",
+            {
+                "fields": (
+                    "failed_login_attempts",
+                    "lockout_strikes",
+                    "login_locked_until",
+                    "is_permanently_locked",
+                    "lockout_reason",
+                    "last_failed_attempt_at",
+                    "last_known_device_hash",
+                    "last_known_ip",
+                    "last_failed_device_hash",
+                    "last_failed_ip",
+                ),
+                "description": "Escalating lockout state and known-device telemetry. Use the 'Release Login Lockouts (Fresh Slate)' bulk action to clear locks and notify the policyholder by email.",
+            },
+        ),
     )
     add_fieldsets = UserAdmin.add_fieldsets + (
         (
@@ -134,6 +160,33 @@ class CustomUserAdmin(UserAdmin):
             },
         ),
     )
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        if not request.user.is_superuser:
+            actions.pop("release_login_lockouts", None)
+        return actions
+
+    def get_readonly_fields(self, request, obj=None):
+        readonly = list(super().get_readonly_fields(request, obj))
+        telemetry_fields = [
+            "last_failed_attempt_at",
+            "last_known_device_hash",
+            "last_known_ip",
+            "last_failed_device_hash",
+            "last_failed_ip",
+        ]
+        lockout_fields = [
+            "failed_login_attempts",
+            "lockout_strikes",
+            "login_locked_until",
+            "is_permanently_locked",
+            "lockout_reason",
+        ]
+        readonly.extend(telemetry_fields)
+        if not request.user.is_superuser:
+            readonly.extend(lockout_fields)
+        return tuple(dict.fromkeys(readonly))
 
     def admin_role_badge(self, obj):
         if obj.is_superuser:
@@ -177,6 +230,52 @@ class CustomUserAdmin(UserAdmin):
         )
 
     account_status_badge.short_description = "Clearance Status"
+
+    def login_lockout_badge(self, obj):
+        now = timezone.now()
+        if obj.is_permanently_locked or obj.lockout_strikes >= 2:
+            return mark_safe(
+                '<span style="background: #FEE2E2; color: #DC2626; border: 1px solid #EF4444; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">⛔ PERMANENT LOCK</span>'
+            )
+        if obj.login_locked_until and obj.login_locked_until > now:
+            until_str = timezone.localtime(obj.login_locked_until).strftime("%b %d %H:%M")
+            return format_html(
+                '<span style="background: #FEF3C7; color: #B45309; border: 1px solid #F59E0B; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">🔒 LOCKED (Until {})</span>',
+                until_str,
+            )
+        if obj.lockout_strikes == 1:
+            return mark_safe(
+                '<span style="background: #FFEDD5; color: #C2410C; border: 1px solid #FB923C; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">⚠️ PROBATION</span>'
+            )
+        if obj.failed_login_attempts > 0:
+            return format_html(
+                '<span style="background: #F1F5F9; color: #475569; border: 1px solid #CBD5E1; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 0.72rem; white-space: nowrap;">{} Fail(s)</span>',
+                obj.failed_login_attempts,
+            )
+        return mark_safe(
+            '<span style="background: #ECFDF5; color: #059669; border: 1px solid #A7F3D0; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 0.72rem;">✓ CLEAR</span>'
+        )
+
+    login_lockout_badge.short_description = "Login Lockout"
+
+    @admin.action(description="🔓 Release Login Lockouts (Fresh Slate + Send Email — Lead Developer Only)")
+    def release_login_lockouts(self, request, queryset):
+        if not request.user.is_superuser:
+            self.message_user(
+                request,
+                "Access Denied: Strictly Lead Developer (Superuser) clearance is required to release security lockouts.",
+                level=messages.ERROR,
+            )
+            return
+        count = 0
+        for target_user in queryset:
+            developer_release_account_lockout(target_user)
+            count += 1
+        self.message_user(
+            request,
+            f"✅ Cleared login lockouts (fresh slate) and dispatched restoration email for {count} policyholder(s).",
+            level=messages.SUCCESS,
+        )
 
     @admin.action(description="⏸️ Suspend selected accounts (Temporary Lock)")
     def suspend_selected_users(self, request, queryset):
@@ -281,8 +380,6 @@ class EstateDocumentAdmin(admin.ModelAdmin):
 class ClaimantAccessGrantAdmin(admin.ModelAdmin):
     list_display = (
         "payment_reference",
-        "team_verification_badge",
-        "is_team_verified",
         "claimant_name",
         "relationship_to_deceased",
         "policyholder",
@@ -291,8 +388,7 @@ class ClaimantAccessGrantAdmin(admin.ModelAdmin):
         "unlocked_at",
         "vault_direct_link",
     )
-    list_editable = ("is_team_verified",)
-    list_filter = ("is_team_verified", "is_active", "unlocked_at")
+    list_filter = ("is_active", "unlocked_at")
     search_fields = (
         "payment_reference",
         "access_token",
@@ -301,21 +397,9 @@ class ClaimantAccessGrantAdmin(admin.ModelAdmin):
         "claimant_ghana_card",
         "policyholder__username",
     )
-    readonly_fields = ("access_token", "payment_reference", "unlocked_at", "verified_at", "verified_by", "vault_direct_link")
-    actions = ["approve_and_release_grants", "relock_grants_for_review"]
+    readonly_fields = ("access_token", "payment_reference", "unlocked_at", "vault_direct_link")
 
     fieldsets = (
-        (
-            "🛡️ Team Final Verification & Release Control",
-            {
-                "fields": (
-                    "is_team_verified",
-                    "verified_by",
-                    "verified_at",
-                ),
-                "description": "Estate records stay strictly locked behind a 'Final Verification Checks' screen until checked and saved here (or approved from Lead Admin).",
-            },
-        ),
         (
             "Claimant Identity Details",
             {
@@ -356,26 +440,6 @@ class ClaimantAccessGrantAdmin(admin.ModelAdmin):
         ),
     )
 
-    def team_verification_badge(self, obj):
-        if obj.is_team_verified:
-            return mark_safe(
-                '<span style="background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; padding: 3px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">✓ RELEASED</span>'
-            )
-        return mark_safe(
-            '<span style="background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; padding: 3px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">⏳ PENDING REVIEW</span>'
-        )
-    team_verification_badge.short_description = "Release State"
-
-    @admin.action(description="✅ Approve & Release Estate Details to Selected Claimants")
-    def approve_and_release_grants(self, request, queryset):
-        rows = queryset.update(is_team_verified=True, verified_at=timezone.now(), verified_by=request.user)
-        self.message_user(request, f"{rows} claimant dossier(s) verified and released.")
-
-    @admin.action(description="🔒 Re-Lock Selected Dossiers (Pending Team Review)")
-    def relock_grants_for_review(self, request, queryset):
-        rows = queryset.update(is_team_verified=False, verified_at=None, verified_by=None)
-        self.message_user(request, f"{rows} claimant dossier(s) placed back under Final Verification Hold.")
-
     def vault_direct_link(self, obj):
         if obj and obj.access_token:
             return format_html(
@@ -395,13 +459,6 @@ class ClaimantAccessGrantAdmin(admin.ModelAdmin):
 
         if not obj.access_token:
             obj.access_token = secrets.token_urlsafe(24)
-
-        if obj.is_team_verified and not obj.verified_at:
-            obj.verified_at = timezone.now()
-            obj.verified_by = request.user
-        elif not obj.is_team_verified:
-            obj.verified_at = None
-            obj.verified_by = None
 
         if not obj.claimant_user:
             clean_card = (obj.claimant_ghana_card or "").replace("-", "").replace(" ", "").upper()
@@ -669,6 +726,7 @@ class PlatformConfigurationAdmin(admin.ModelAdmin):
     list_display = (
         "config_summary",
         "ui_text_scale",
+        "vpn_blocker_badge",
         "anti_inspect_badge",
         "dom_poison_badge",
         "required_questions_display",
@@ -685,6 +743,7 @@ class PlatformConfigurationAdmin(admin.ModelAdmin):
             {
                 "fields": (
                     "ui_text_scale",
+                    "security_block_vpn_enabled",
                     "security_anti_inspect_enabled",
                     "security_dom_poisoning_enabled",
                     "security_poison_density",
@@ -778,6 +837,27 @@ class PlatformConfigurationAdmin(admin.ModelAdmin):
                     f"⚠️ Saved in Django database, but Paystack network sync timed out: {str(e)}",
                     level="WARNING",
                 )
+
+    def get_readonly_fields(self, request, obj=None):
+        readonly = list(super().get_readonly_fields(request, obj))
+        if not request.user.is_superuser:
+            readonly.extend([
+                "security_block_vpn_enabled",
+                "security_anti_inspect_enabled",
+                "security_dom_poisoning_enabled",
+                "security_poison_density",
+            ])
+        return tuple(dict.fromkeys(readonly))
+
+    def vpn_blocker_badge(self, obj):
+        if getattr(obj, "security_block_vpn_enabled", True):
+            return mark_safe(
+                '<span style="background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; padding: 3px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">🛡️ VPN BLOCK ON</span>'
+            )
+        return mark_safe(
+            '<span style="background: #FEE2E2; color: #DC2626; border: 1px solid #EF4444; padding: 3px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">⚠️ VPN BLOCK OFF</span>'
+        )
+    vpn_blocker_badge.short_description = "VPN / Proxy Shield"
 
     def anti_inspect_badge(self, obj):
         if getattr(obj, "security_anti_inspect_enabled", True):
@@ -1234,3 +1314,203 @@ class FamilyMemberAdmin(admin.ModelAdmin):
             )
         return format_html('<span style="color: #94A3B8; font-size: 0.72rem;">{}</span>', "No Portrait")
     photo_thumbnail.short_description = "Portrait"
+
+
+@admin.register(DeviceLockout)
+class DeviceLockoutAdmin(admin.ModelAdmin):
+    list_display = (
+        "ip_address",
+        "device_hash_short",
+        "lock_state_badge",
+        "failed_attempts",
+        "last_target_identifier",
+        "locked_until",
+        "updated_at",
+    )
+    list_filter = ("is_permanently_locked", "lockout_strikes", "updated_at")
+    search_fields = ("ip_address", "device_hash", "last_target_identifier", "user_agent")
+    readonly_fields = ("device_hash", "ip_address", "user_agent", "last_target_identifier", "last_failed_attempt_at", "created_at", "updated_at")
+    actions = ["clear_selected_device_lockouts"]
+
+    def device_hash_short(self, obj):
+        return format_html(
+            '<span style="font-family: monospace; color: #0284C7; font-weight: 700;">{}…</span>',
+            (obj.device_hash or "")[:12],
+        )
+    device_hash_short.short_description = "Device Hash"
+
+    def lock_state_badge(self, obj):
+        now = timezone.now()
+        if obj.is_permanently_locked or obj.lockout_strikes >= 2:
+            return mark_safe(
+                '<span style="background: #FEE2E2; color: #DC2626; border: 1px solid #EF4444; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem;">⛔ PERMANENT</span>'
+            )
+        if obj.locked_until and obj.locked_until > now:
+            return format_html(
+                '<span style="background: #FEF3C7; color: #B45309; border: 1px solid #F59E0B; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem;">🔒 LOCKED ({} fails)</span>',
+                obj.failed_attempts,
+            )
+        return format_html(
+            '<span style="background: #F1F5F9; color: #475569; border: 1px solid #CBD5E1; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 0.72rem;">⚠️ {} Fail(s)</span>',
+            obj.failed_attempts,
+        )
+    lock_state_badge.short_description = "State"
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        if not request.user.is_superuser:
+            actions.pop("clear_selected_device_lockouts", None)
+        return actions
+
+    @admin.action(description="🔓 Unblock & Delete Selected Device/IP Lockouts (Lead Developer Only)")
+    def clear_selected_device_lockouts(self, request, queryset):
+        if not request.user.is_superuser:
+            self.message_user(request, "Strictly Superuser clearance required.", level=messages.ERROR)
+            return
+        count = queryset.count()
+        queryset.delete()
+        self.message_user(request, f"✅ Unblocked and cleared {count} device/IP lockout record(s).")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+
+@admin.register(LoginSecurityLog)
+class LoginSecurityLogAdmin(admin.ModelAdmin):
+    list_display = (
+        "created_at",
+        "target_display",
+        "failure_stage",
+        "device_trust_badge",
+        "action_badge",
+        "ip_address",
+        "device_hash_short",
+    )
+    list_filter = ("failure_stage", "is_known_device", "resulting_action", "created_at")
+    search_fields = (
+        "identifier_entered",
+        "ip_address",
+        "device_hash",
+        "user__username",
+        "user__email",
+        "user__ghana_card_number",
+    )
+    readonly_fields = (
+        "user",
+        "identifier_entered",
+        "ip_address",
+        "device_hash",
+        "user_agent",
+        "failure_stage",
+        "is_known_device",
+        "resulting_action",
+        "created_at",
+    )
+
+    def target_display(self, obj):
+        if obj.user:
+            return format_html("<strong>@{}</strong>", obj.user.username)
+        return format_html('<span style="color: #64748B;">(Unmatched) {}</span>', obj.identifier_entered or "--")
+    target_display.short_description = "Target / Typed"
+
+    def device_trust_badge(self, obj):
+        if not obj.user:
+            return mark_safe(
+                '<span style="background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 0.72rem;">Gibberish / Fake</span>'
+            )
+        if obj.is_known_device:
+            return mark_safe(
+                '<span style="background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem;">✓ Known Device</span>'
+            )
+        return mark_safe(
+            '<span style="background: #FEE2E2; color: #DC2626; border: 1px solid #EF4444; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem;">⚠️ Stranger Device</span>'
+        )
+    device_trust_badge.short_description = "Device Trust"
+
+    def action_badge(self, obj):
+        if "PERMANENT" in (obj.resulting_action or ""):
+            return format_html(
+                '<span style="background: #FEE2E2; color: #DC2626; border: 1px solid #EF4444; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem;">{}</span>',
+                obj.resulting_action,
+            )
+        if "LOCKED" in (obj.resulting_action or ""):
+            return format_html(
+                '<span style="background: #FEF3C7; color: #B45309; border: 1px solid #F59E0B; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem;">{}</span>',
+                obj.resulting_action,
+            )
+        return format_html(
+            '<span style="background: #F1F5F9; color: #475569; border: 1px solid #CBD5E1; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 0.72rem;">{}</span>',
+            obj.resulting_action,
+        )
+    action_badge.short_description = "Outcome"
+
+    def device_hash_short(self, obj):
+        return format_html(
+            '<span style="font-family: monospace; color: #64748B;">{}…</span>',
+            (obj.device_hash or "")[:10],
+        )
+    device_hash_short.short_description = "Device Hash"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+
+@admin.register(IPReputationCache)
+class IPReputationCacheAdmin(admin.ModelAdmin):
+    list_display = (
+        "ip_address",
+        "verdict_badge",
+        "provider_type",
+        "country_code",
+        "checked_at",
+    )
+    list_filter = ("is_vpn_or_proxy", "provider_type", "country_code", "checked_at")
+    search_fields = ("ip_address", "provider_type", "country_code")
+    readonly_fields = ("ip_address", "is_vpn_or_proxy", "provider_type", "country_code", "checked_at")
+    actions = ["purge_cached_ips"]
+
+    def verdict_badge(self, obj):
+        if obj.is_vpn_or_proxy:
+            return mark_safe(
+                '<span style="background: #FEE2E2; color: #DC2626; border: 1px solid #EF4444; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem;">🚫 VPN / PROXY BLOCKED</span>'
+            )
+        return mark_safe(
+            '<span style="background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem;">✓ CLEAN</span>'
+        )
+    verdict_badge.short_description = "Verdict"
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        if not request.user.is_superuser:
+            actions.pop("purge_cached_ips", None)
+        return actions
+
+    @admin.action(description="🔄 Purge Selected IP Verdicts (Force Fresh VPN Lookup)")
+    def purge_cached_ips(self, request, queryset):
+        if not request.user.is_superuser:
+            self.message_user(request, "Strictly Superuser clearance required.", level=messages.ERROR)
+            return
+        count = queryset.count()
+        queryset.delete()
+        self.message_user(request, f"✅ Purged {count} cached IP verdict(s) for fresh lookup.")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
