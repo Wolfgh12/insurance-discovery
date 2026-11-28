@@ -264,7 +264,7 @@
         <p style="margin: 0 0 1rem; font-size: 0.83rem; color: #CBD5E1; line-height: 1.55;">
           {{ vpn_message|default:"For your estate security, InheritanceBox does not permit sign-ins through VPNs, anonymous proxies, or Tor networks. Please disable your VPN and refresh this page." }}
         </p>
-        <button type="button" onclick="window.location.reload()" class="btn-auth-submit" style="margin-top: 0;">
+        <button type="button" onclick="window.location.replace(window.location.pathname + window.location.search)" class="btn-auth-submit" style="margin-top: 0;">
           🔄 I Disabled My VPN — Retry
         </button>
       </div>
@@ -555,18 +555,22 @@
       document.cookie = 'ibox_dfp=' + encodeURIComponent(fp) + '; path=/; max-age=31536000; SameSite=Lax';
       if (!hadCookie && !sessionStorage.getItem('ibox_dfp_synced')) {
         sessionStorage.setItem('ibox_dfp_synced', '1');
-        window.location.reload();
+        window.location.replace(window.location.pathname + window.location.search);
       }
     })();
 
-    // 2. Live 24-Hour Security Lockout Countdown Timer
+    // 2. Live Security Lockout Countdown Timer (Clean GET navigation on expiry)
     const timerEl = document.getElementById('lockout-countdown-timer');
     if (timerEl) {
       let remainingSec = parseInt(timerEl.getAttribute('data-seconds') || '0', 10);
+      let timerId = null;
+      let finished = false;
       function renderTimer() {
         if (remainingSec <= 0) {
+          finished = true;
           timerEl.textContent = '00:00:00';
-          window.location.reload();
+          if (timerId) clearInterval(timerId);
+          window.location.replace(window.location.pathname + window.location.search);
           return;
         }
         const hrs = String(Math.floor(remainingSec / 3600)).padStart(2, '0');
@@ -576,7 +580,9 @@
         remainingSec--;
       }
       renderTimer();
-      setInterval(renderTimer, 1000);
+      if (!finished) {
+        timerId = setInterval(renderTimer, 1000);
+      }
     }
   });
 </script>

@@ -1471,6 +1471,19 @@ def login_view(request):
     client_ip = get_real_client_ip(request)
     device_hash = get_device_fingerprint_hash(request)
 
+    login_redirect_url = reverse('vault:login')
+    if next_url and next_url != '/dashboard/':
+        login_redirect_url += f'?next={next_url}'
+
+    def redirect_with_lockout(lock_state, locked_user=None):
+        """Post/Redirect/Get guard: clears POST history so reload/timer expiry never resubmits credentials."""
+        request.session.pop('login_security_challenge', None)
+        request.session.pop('login_pending_user_id', None)
+        request.session['login_lockout_email_sent'] = bool(lock_state.get('email_sent'))
+        if locked_user:
+            request.session['login_lockout_user_id'] = locked_user.id
+        return redirect(login_redirect_url)
+
     # 1. VPN / Proxy / Tor Interception
     is_vpn, vpn_msg = check_vpn_or_proxy(request)
     if is_vpn:
@@ -1480,13 +1493,33 @@ def login_view(request):
             'next': next_url,
         })
 
-    # 2. Device / IP Persistent Lockout Check (Blocks typing during 1h/2h/4h/8h/24h/Permanent lock)
-    device_lock_state = evaluate_lockout_state(user=None, device_hash=device_hash, ip_address=client_ip)
+    # 2. Persistent Lockout Check (Device/IP + any PRG-redirected Account Lock)
+    locked_user_id = request.session.get('login_lockout_user_id')
+    session_locked_user = (
+        CustomUser.objects.filter(id=locked_user_id).first()
+        if locked_user_id else None
+    )
+    device_lock_state = evaluate_lockout_state(
+        user=session_locked_user,
+        device_hash=device_hash,
+        ip_address=client_ip,
+    )
     if device_lock_state['locked']:
+        if request.session.get('login_lockout_email_sent'):
+            device_lock_state['email_sent'] = True
+        if request.method == 'POST':
+            return redirect(login_redirect_url)
+        dev_only_state = evaluate_lockout_state(user=None, device_hash=device_hash, ip_address=client_ip)
+        if not dev_only_state['locked']:
+            request.session.pop('login_lockout_user_id', None)
+            request.session.pop('login_lockout_email_sent', None)
         return render(request, 'registration/login.html', {
             'lockout_state': device_lock_state,
             'next': next_url,
         })
+    else:
+        request.session.pop('login_lockout_user_id', None)
+        request.session.pop('login_lockout_email_sent', None)
 
     def prompt_single_saved_question(target_user):
         """Fetches 1 random question exclusively from the questions answered during registration."""
@@ -1556,11 +1589,7 @@ def login_view(request):
         user = get_object_or_404(CustomUser, id=challenge_data.get('user_id'))
         acc_lock = evaluate_lockout_state(user=user, device_hash=device_hash, ip_address=client_ip)
         if acc_lock['locked']:
-            request.session.pop('login_security_challenge', None)
-            return render(request, 'registration/login.html', {
-                'lockout_state': acc_lock,
-                'next': next_url,
-            })
+            return redirect_with_lockout(acc_lock, locked_user=user)
 
         question_key = challenge_data.get('question_key')
         question_prompt = challenge_data.get('question_prompt', 'Security Question')
@@ -1584,11 +1613,7 @@ def login_view(request):
                 ip_address=client_ip,
             )
             if outcome['locked']:
-                request.session.pop('login_security_challenge', None)
-                return render(request, 'registration/login.html', {
-                    'lockout_state': outcome,
-                    'next': next_destination,
-                })
+                return redirect_with_lockout(outcome, locked_user=user)
 
             messages.error(
                 request,
@@ -1655,31 +1680,24 @@ def login_view(request):
     username_or_card = request.POST.get('username', '').strip()
     password = request.POST.get('password', '').strip()
 
-    login_fail_url = reverse('vault:login')
-    if next_url and next_url != '/dashboard/':
-        login_fail_url += f'?next={next_url}'
-
     # Resolve by Ghana Card, Username, Email, OR Exact First + Last Name (with duplicate-name safeguard)
     matched_user, ambiguity_error = resolve_login_identifier(username_or_card)
     if ambiguity_error:
         messages.warning(request, ambiguity_error)
-        return redirect(login_fail_url)
+        return redirect(login_redirect_url)
 
     # Check persistent PostgreSQL Account Lock BEFORE authenticating (unbypassable via VPN/cache clear)
     if matched_user and not (matched_user.is_superuser or matched_user.is_staff):
         acc_lock = evaluate_lockout_state(user=matched_user, device_hash=device_hash, ip_address=client_ip)
         if acc_lock['locked']:
-            return render(request, 'registration/login.html', {
-                'lockout_state': acc_lock,
-                'next': next_url,
-            })
+            return redirect_with_lockout(acc_lock, locked_user=matched_user)
 
     if matched_user and not matched_user.is_active:
         messages.error(
             request,
             "This account is pending email activation or suspended. Please check your email or contact support."
         )
-        return redirect(login_fail_url)
+        return redirect(login_redirect_url)
 
     target_username = matched_user.username if matched_user else username_or_card
     user = authenticate(request, username=target_username, password=password)
@@ -1704,9 +1722,10 @@ def login_view(request):
         return prompt_single_saved_question(user)
 
     # Record failure against matched policyholder (if real) AND this device/IP
+    tracked_user = matched_user if (matched_user and not (matched_user.is_superuser or matched_user.is_staff)) else None
     outcome = record_failed_attempt(
         request=request,
-        user=matched_user if (matched_user and not (matched_user.is_superuser or matched_user.is_staff)) else None,
+        user=tracked_user,
         identifier_entered=username_or_card,
         failure_stage='PASSWORD',
         device_hash=device_hash,
@@ -1714,16 +1733,13 @@ def login_view(request):
     )
 
     if outcome['locked']:
-        return render(request, 'registration/login.html', {
-            'lockout_state': outcome,
-            'next': next_url,
-        })
+        return redirect_with_lockout(outcome, locked_user=tracked_user)
 
     messages.error(
         request,
         "Invalid credentials (Warning 1 of 1). Check your Caps Lock and details carefully — your next failed attempt will lock sign-in for 1 hour (escalating 1h → 2h → 4h → 8h → 24h → Permanent)."
     )
-    return redirect(login_fail_url)
+    return redirect(login_redirect_url)
 
 
 def forgot_password_view(request):
