@@ -24,6 +24,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from .decorators import insurer_admin_required, lead_admin_required
 from .forms import (
@@ -1457,6 +1458,7 @@ def security_questions_setup_view(request):
     return render(request, 'registration/security_questions_setup.html', context)
 
 
+@never_cache
 def login_view(request):
     if request.user.is_authenticated:
         if request.user.is_superuser:

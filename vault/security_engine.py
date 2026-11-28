@@ -2,6 +2,7 @@ import hashlib
 import ipaddress
 import os
 from datetime import timedelta
+from urllib.parse import unquote
 
 import requests
 from django.conf import settings
@@ -32,20 +33,18 @@ def get_real_client_ip(request):
 def get_device_fingerprint_hash(request):
     """
     Produces a consistent SHA-256 device fingerprint hash from client-submitted
-    hardware/browser telemetry (POST field or ibox_dfp cookie), with a UA fallback.
+    hardware/browser telemetry (POST field or URL-decoded ibox_dfp cookie),
+    with a UA fallback so GET and POST requests always match identically.
     """
-    raw_fp = (
-        request.POST.get("device_fingerprint")
-        or request.COOKIES.get("ibox_dfp")
-        or ""
-    ).strip()
+    raw_post = (request.POST.get("device_fingerprint") or "").strip()
+    raw_cookie = unquote((request.COOKIES.get("ibox_dfp") or "").strip())
+    raw_fp = raw_post or raw_cookie
     if raw_fp:
         return hashlib.sha256(raw_fp.encode("utf-8")).hexdigest()
 
     ua = (request.META.get("HTTP_USER_AGENT") or "unknown").strip()
     lang = (request.META.get("HTTP_ACCEPT_LANGUAGE") or "").strip()
     return hashlib.sha256(f"ua:{ua}|lang:{lang}".encode("utf-8")).hexdigest()
-
 
 def _is_private_or_local_ip(ip_str):
     try:
