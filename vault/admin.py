@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin
 from django.db.models import Q
+from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from .models import (
@@ -721,7 +722,7 @@ class ClaimSecurityAuditLogAdmin(admin.ModelAdmin):
         return request.user.is_superuser
 
 
-@admin.register(PlatformConfiguration) 
+@admin.register(PlatformConfiguration)
 class PlatformConfigurationAdmin(admin.ModelAdmin):
     list_display = (
         "config_summary",
@@ -748,7 +749,7 @@ class PlatformConfigurationAdmin(admin.ModelAdmin):
                     "security_dom_poisoning_enabled",
                     "security_poison_density",
                 ),
-                "description": "Master Developer Controls: Adjust global site text size, toggle client-side inspection lockout, or engage hardcore DOM memory-poisoning.",
+                "description": "Master Developer Controls: Toggle site-wide VPN/Proxy/Tor blocking, adjust global site text size, toggle client-side inspection lockout, or engage hardcore DOM memory-poisoning.",
             },
         ),
         (
