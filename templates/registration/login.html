@@ -361,16 +361,6 @@
           <span>⚠️</span>
           <span><strong>Security Probation Active:</strong> Your 24-hour lock recently ended. Answer carefully—any single incorrect entry will trigger a permanent lock.</span>
         </div>
-      {% elif attempt_warning %}
-        <div class="auth-error-banner" style="background: #FFFBEB; border: 1.5px solid #F59E0B; color: #92400E; flex-direction: column; align-items: flex-start; gap: 4px;">
-          <div style="font-weight: 900; display: flex; align-items: center; gap: 6px;">
-            <span>⏳</span>
-            <span>{{ attempt_warning.remaining }} Attempt{{ attempt_warning.remaining|pluralize }} Remaining (Refreshes in ~{{ attempt_warning.refresh_minutes }} min)</span>
-          </div>
-          <div style="font-size: 0.78rem; line-height: 1.45;">
-            We recommend waiting at least <strong>1 hour</strong> before trying again so your attempts refresh automatically. Continuous failed attempts (<strong>5 tries within the same hour</strong>) will lock your ibox for 24 hours.
-          </div>
-        </div>
       {% endif %}
       <!-- Stage 3: Single Random Security Question Challenge -->
       <div class="challenge-card-box">
@@ -420,16 +410,6 @@
         <div class="auth-error-banner" style="background: #FEF3C7; border: 1.5px solid #F59E0B; color: #92400E;">
           <span>⚠️</span>
           <span><strong>Security Probation Active:</strong> Your 24-hour lock has ended. Enter your details carefully—even 1 wrong attempt will permanently lock access pending Developer release.</span>
-        </div>
-      {% elif attempt_warning %}
-        <div class="auth-error-banner" style="background: #FFFBEB; border: 1.5px solid #F59E0B; color: #92400E; flex-direction: column; align-items: flex-start; gap: 4px;">
-          <div style="font-weight: 900; display: flex; align-items: center; gap: 6px;">
-            <span>⏳</span>
-            <span>{{ attempt_warning.remaining }} Attempt{{ attempt_warning.remaining|pluralize }} Remaining (Refreshes in ~{{ attempt_warning.refresh_minutes }} min)</span>
-          </div>
-          <div style="font-size: 0.78rem; line-height: 1.45;">
-            Please wait at least <strong>1 hour</strong> before trying again so your sign-in attempts refresh automatically. Continuous trying and failing (<strong>5 failed tries within the same hour</strong>) will lock your ibox for 24 hours.
-          </div>
         </div>
       {% endif %}
       <!-- Stage 1: Standard Username & Password Entry -->
@@ -549,6 +529,61 @@
         });
         handler.openIframe();
       });
+    }
+
+    // 1. Hardware/Browser Device Fingerprint (Survives Cache Clears & Incognito)
+    (function () {
+      function buildDeviceFingerprint() {
+        let gpu = '';
+        try {
+          const canvas = document.createElement('canvas');
+          const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+          if (gl) {
+            const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+            if (dbg) gpu = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '';
+          }
+        } catch (e) {}
+        const parts = [
+          navigator.platform || '',
+          navigator.hardwareConcurrency || '',
+          navigator.deviceMemory || '',
+          screen.width + 'x' + screen.height + 'x' + screen.colorDepth,
+          Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+          navigator.language || '',
+          gpu
+        ];
+        return parts.join('|');
+      }
+
+      const fp = buildDeviceFingerprint();
+      document.querySelectorAll('.device-fp-input').forEach(el => { el.value = fp; });
+
+      const hadCookie = document.cookie.split(';').some(c => c.trim().startsWith('ibox_dfp='));
+      document.cookie = 'ibox_dfp=' + encodeURIComponent(fp) + '; path=/; max-age=31536000; SameSite=Lax';
+      if (!hadCookie && !sessionStorage.getItem('ibox_dfp_synced')) {
+        sessionStorage.setItem('ibox_dfp_synced', '1');
+        window.location.reload();
+      }
+    })();
+
+    // 2. Live 24-Hour Security Lockout Countdown Timer
+    const timerEl = document.getElementById('lockout-countdown-timer');
+    if (timerEl) {
+      let remainingSec = parseInt(timerEl.getAttribute('data-seconds') || '0', 10);
+      function renderTimer() {
+        if (remainingSec <= 0) {
+          timerEl.textContent = '00:00:00';
+          window.location.reload();
+          return;
+        }
+        const hrs = String(Math.floor(remainingSec / 3600)).padStart(2, '0');
+        const mins = String(Math.floor((remainingSec % 3600) / 60)).padStart(2, '0');
+        const secs = String(remainingSec % 60).padStart(2, '0');
+        timerEl.textContent = `${hrs}:${mins}:${secs}`;
+        remainingSec--;
+      }
+      renderTimer();
+      setInterval(renderTimer, 1000);
     }
   });
 </script>
