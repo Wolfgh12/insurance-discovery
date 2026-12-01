@@ -29,7 +29,11 @@ from .models import (
     UserSecurityAnswer,
     UserSubscription,
 )
-from .security_engine import developer_release_account_lockout, is_master_key_holder
+from .security_engine import (
+    developer_release_account_lockout,
+    developer_revoke_trusted_devices,
+    is_master_key_holder,
+)
 
 # Custom Django Admin Header & Titles
 admin.site.site_header = "InheritanceBox Administration"
@@ -71,6 +75,7 @@ class CustomUserAdmin(UserAdmin):
         "phone_number",
     )
     list_filter = (
+        "stranger_shield_until",
         "is_permanently_locked",
         "lockout_strikes",
         "account_status",
@@ -89,9 +94,10 @@ class CustomUserAdmin(UserAdmin):
         "suspension_reason",
         "last_failed_ip",
     )
-    ordering = ("-is_permanently_locked", "-is_superuser", "-is_staff", "username")
+    ordering = ("-stranger_shield_until", "-is_permanently_locked", "-is_superuser", "-is_staff", "username")
     actions = [
         "release_login_lockouts",
+        "revoke_trusted_devices",
         "suspend_selected_users",
         "terminate_selected_users",
         "reactivate_selected_users",
@@ -120,21 +126,25 @@ class CustomUserAdmin(UserAdmin):
             },
         ),
         (
-            "🔒 Login Lockout & Device Forensics (Lead Developer Only)",
+            "🔒 Stranger-Only Shield, Trusted Devices & Forensics (Master Key Holder Only)",
             {
                 "fields": (
+                    "trusted_device_version",
+                    "stranger_failed_attempts",
+                    "stranger_shield_until",
                     "failed_login_attempts",
                     "lockout_strikes",
                     "login_locked_until",
                     "is_permanently_locked",
                     "lockout_reason",
                     "last_failed_attempt_at",
+                    "last_known_hardware_hash",
                     "last_known_device_hash",
                     "last_known_ip",
                     "last_failed_device_hash",
                     "last_failed_ip",
                 ),
-                "description": "Escalating lockout state and known-device telemetry. Use the 'Release Login Lockouts (Fresh Slate)' bulk action to clear locks and notify the policyholder by email.",
+                "description": "Innocent policyholders are never locked out by outsiders. Stranger-Only Shield blocks unrecognized devices during coordinated probing while Trusted Device cookies stay 100% unlocked. Use 'Revoke All Trusted Devices' if a user's phone is lost or stolen.",
             },
         ),
     )
@@ -166,18 +176,23 @@ class CustomUserAdmin(UserAdmin):
         actions = super().get_actions(request)
         if not is_master_key_holder(request.user):
             actions.pop("release_login_lockouts", None)
+            actions.pop("revoke_trusted_devices", None)
         return actions
 
     def get_readonly_fields(self, request, obj=None):
         readonly = list(super().get_readonly_fields(request, obj))
         telemetry_fields = [
             "last_failed_attempt_at",
+            "last_known_hardware_hash",
             "last_known_device_hash",
             "last_known_ip",
             "last_failed_device_hash",
             "last_failed_ip",
         ]
         lockout_fields = [
+            "trusted_device_version",
+            "stranger_failed_attempts",
+            "stranger_shield_until",
             "failed_login_attempts",
             "lockout_strikes",
             "login_locked_until",
@@ -234,37 +249,33 @@ class CustomUserAdmin(UserAdmin):
 
     def login_lockout_badge(self, obj):
         now = timezone.now()
-        if obj.is_permanently_locked or obj.lockout_strikes >= 2:
-            return mark_safe(
-                '<span style="background: #FEE2E2; color: #DC2626; border: 1px solid #EF4444; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">⛔ PERMANENT LOCK</span>'
-            )
-        if obj.login_locked_until and obj.login_locked_until > now:
-            until_str = timezone.localtime(obj.login_locked_until).strftime("%b %d %H:%M")
+        if obj.stranger_shield_until and obj.stranger_shield_until > now:
+            until_str = timezone.localtime(obj.stranger_shield_until).strftime("%b %d %H:%M")
             return format_html(
-                '<span style="background: #FEF3C7; color: #B45309; border: 1px solid #F59E0B; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">🔒 LOCKED (Until {})</span>',
+                '<span style="background: #FEF3C7; color: #B45309; border: 1px solid #F59E0B; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">🛡️ STRANGER SHIELD (Until {})</span>',
                 until_str,
             )
-        if obj.lockout_strikes == 1:
-            return mark_safe(
-                '<span style="background: #FFEDD5; color: #C2410C; border: 1px solid #FB923C; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">⚠️ PROBATION</span>'
-            )
-        if obj.failed_login_attempts > 0:
+        if obj.stranger_failed_attempts and obj.stranger_failed_attempts > 0:
             return format_html(
-                '<span style="background: #F1F5F9; color: #475569; border: 1px solid #CBD5E1; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 0.72rem; white-space: nowrap;">{} Fail(s)</span>',
-                obj.failed_login_attempts,
+                '<span style="background: #FFEDD5; color: #C2410C; border: 1px solid #FB923C; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 0.72rem; white-space: nowrap;">⚠️ {} Stranger Fail(s)</span>',
+                obj.stranger_failed_attempts,
+            )
+        if obj.is_permanently_locked or obj.lockout_strikes >= 2:
+            return mark_safe(
+                '<span style="background: #FEE2E2; color: #DC2626; border: 1px solid #EF4444; padding: 2px 8px; border-radius: 6px; font-weight: 800; font-size: 0.72rem; white-space: nowrap;">⛔ LEGACY LOCK</span>'
             )
         return mark_safe(
             '<span style="background: #ECFDF5; color: #059669; border: 1px solid #A7F3D0; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 0.72rem;">✓ CLEAR</span>'
         )
 
-    login_lockout_badge.short_description = "Login Lockout"
+    login_lockout_badge.short_description = "Stranger Shield"
 
-    @admin.action(description="🔓 Release Login Lockouts (Fresh Slate + Send Email — Lead Developer Only)")
+    @admin.action(description="🔓 Clear Stranger-Only Shield & Security Counters (Master Key Holder Only)")
     def release_login_lockouts(self, request, queryset):
         if not is_master_key_holder(request.user):
             self.message_user(
                 request,
-                "Access Denied: Strictly the Master Key Holder (Wolf) can release security lockouts.",
+                "Access Denied: Strictly the Master Key Holder (Wolf) can clear security shields.",
                 level=messages.ERROR,
             )
             return
@@ -274,7 +285,26 @@ class CustomUserAdmin(UserAdmin):
             count += 1
         self.message_user(
             request,
-            f"✅ Cleared login lockouts (fresh slate) and dispatched restoration email for {count} policyholder(s).",
+            f"✅ Cleared Stranger-Only Shield & counters and dispatched notice for {count} policyholder(s).",
+            level=messages.SUCCESS,
+        )
+
+    @admin.action(description="🔑 Revoke All Trusted Devices (Invalidate Lost/Stolen Phone Cookies — Master Key Holder Only)")
+    def revoke_trusted_devices(self, request, queryset):
+        if not is_master_key_holder(request.user):
+            self.message_user(
+                request,
+                "Access Denied: Strictly the Master Key Holder (Wolf) can revoke Trusted Device cookies.",
+                level=messages.ERROR,
+            )
+            return
+        count = 0
+        for target_user in queryset:
+            developer_revoke_trusted_devices(target_user)
+            count += 1
+        self.message_user(
+            request,
+            f"🔑 Revoked all signed Trusted Device cookies for {count} user(s). Every device must re-verify fresh.",
             level=messages.SUCCESS,
         )
 
@@ -1459,14 +1489,14 @@ class DeviceLockoutAdmin(admin.ModelAdmin):
             actions.pop("clear_selected_device_lockouts", None)
         return actions
 
-    @admin.action(description="🔓 Unblock & Delete Selected Device/IP Lockouts (Master Key Holder Only)")
+    @admin.action(description="🔓 Unblock & Delete Selected Device Lockouts (Master Key Holder Only)")
     def clear_selected_device_lockouts(self, request, queryset):
         if not is_master_key_holder(request.user):
             self.message_user(request, "Strictly Master Key Holder (Wolf) clearance required.", level=messages.ERROR)
             return
         count = queryset.count()
         queryset.delete()
-        self.message_user(request, f"✅ Unblocked and cleared {count} device/IP lockout record(s).")
+        self.message_user(request, f"✅ Unblocked and cleared {count} device-specific lockout record(s).")
 
     def has_add_permission(self, request):
         return False

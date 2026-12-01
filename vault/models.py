@@ -132,6 +132,21 @@ class CustomUser(AbstractUser):
         help_text="Timestamp of the last failed attempt (used for 1-hour auto-refresh on attempts 1-4)."
     )
 
+    # OWASP Trusted Device Cookie Version & Stranger-Only Shield (Never Locks Innocent Owners)
+    trusted_device_version = models.PositiveIntegerField(
+        default=1,
+        help_text="Increment to instantly revoke all signed Trusted Device cookies for this user (e.g. if a phone is lost or stolen)."
+    )
+    stranger_failed_attempts = models.PositiveSmallIntegerField(
+        default=0,
+        help_text="Consecutive failed attempts from unrecognized stranger devices targeting this account."
+    )
+    stranger_shield_until = models.DateTimeField(
+        blank=True,
+        null=True,
+        help_text="When active, blocks unrecognized stranger devices from guessing on this account while keeping the owner's Trusted Device 100% unlocked."
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

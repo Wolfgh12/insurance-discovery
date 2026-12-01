@@ -1,17 +1,23 @@
-<!-- Persistent 4-Ring Security Lockout Card (Zero Rulebook Leaks, Zero Typing Allowed) -->
+<!-- Strictly Device-Specific & Stranger-Only Shield Lockout Card (Zero Rulebook Leaks) -->
 <div class="challenge-card-box" style="border: 1.5px solid {% if lockout_state.permanent %}#DC2626{% else %}#F59E0B{% endif %}; border-radius: 16px; padding: 1.35rem; background: linear-gradient(135deg, {% if lockout_state.permanent %}#24080C{% else %}#1A1306{% endif %} 0%, #091324 100%); color: #FFFFFF; text-align: center; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);">
-  <div style="font-size: 2.3rem; margin-bottom: 0.35rem;">{% if lockout_state.permanent %}⛔{% else %}🔒{% endif %}</div>
+  <div style="font-size: 2.3rem; margin-bottom: 0.35rem;">{% if lockout_state.permanent %}⛔{% elif lockout_state.lock_scope == 'STRANGER_SHIELD' %}🛡️{% else %}🔒{% endif %}</div>
   <div style="display: inline-block; background: {% if lockout_state.permanent %}rgba(220, 38, 38, 0.25); border: 1px solid #EF4444; color: #FCA5A5;{% else %}rgba(245, 158, 11, 0.22); border: 1px solid #F59E0B; color: #FCD34D;{% endif %} font-size: 0.7rem; font-weight: 900; padding: 4px 12px; border-radius: 6px; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 0.65rem;">
-    {{ lockout_state.badge_label|default:"Active Security Lock" }}
+    {{ lockout_state.badge_label|default:"Active Device Security Lock" }}
   </div>
 
   <h3 style="margin: 0 0 0.45rem; font-size: 1.18rem; font-weight: 900; color: #FFFFFF;">
-    {{ lockout_state.headline|default:"Access Temporarily Locked" }}
+    {{ lockout_state.headline|default:"Device Access Temporarily Locked" }}
   </h3>
 
   <p style="margin: 0 0 0.95rem; font-size: 0.82rem; color: #CBD5E1; line-height: 1.55;">
     {{ lockout_state.reason }}
   </p>
+
+  {% if lockout_state.lock_scope == 'STRANGER_SHIELD' %}
+    <div style="background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 10px; padding: 0.65rem 0.85rem; margin-bottom: 0.95rem; font-size: 0.75rem; color: #A7F3D0; text-align: left; line-height: 1.5;">
+      <strong>🛡️ Policyholder Protection Active:</strong> Only unrecognized devices are blocked. The rightful owner's trusted device remains 100% unlocked and unaffected.
+    </div>
+  {% endif %}
 
   <!-- Sealed Forensic Trace Strip with One-Tap Copy -->
   <div style="background: rgba(2, 6, 23, 0.82); border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 1rem; text-align: left; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem; color: #E2E8F0; line-height: 1.65;">
@@ -41,12 +47,12 @@
         00:00:00
       </div>
       <div style="font-size: 0.72rem; color: #FCA5A5; margin-top: 6px; font-weight: 700; line-height: 1.45;">
-        ⚠️ This is a live production national estate system, not a prototype or test site. Attempts to bypass this restriction escalate immediately to a permanent seal and preserve your full trace under the Cybersecurity Act, 2020 (Act 1038).
+        ⚠️ This is a live production national estate system, not a prototype or test site. Attempts to bypass this restriction escalate immediately to a permanent device seal and preserve your full trace under the Cybersecurity Act, 2020 (Act 1038).
       </div>
     </div>
   {% else %}
     <div style="background: rgba(220, 38, 38, 0.16); border: 1.5px solid rgba(239, 68, 68, 0.55); border-radius: 12px; padding: 0.85rem 1rem; margin-bottom: 1rem; font-size: 0.8rem; color: #FECACA; font-weight: 700; line-height: 1.5;">
-      Sign-in is permanently revoked on this connection and account (no automatic timer). Your full forensic trace has been sealed. Clearance can strictly be authorized by our Master Key Holder after formal verification.
+      Sign-in is permanently revoked on this specific device (no automatic timer). Authorized users on trusted devices remain unaffected. Your full forensic trace has been sealed and can strictly be cleared by our Master Key Holder after formal verification.
     </div>
   {% endif %}
 
@@ -56,10 +62,10 @@
     </div>
   {% else %}
     <div style="background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.55); border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 0.8rem; font-size: 0.76rem; color: #FEF3C7; text-align: left; line-height: 1.5;">
-      <strong style="color: #FCD34D;">⚠️ Verification Contact Required:</strong> Provide your unique Incident ID, active phone number, and email right now so our Security Desk can verify and assist you. <strong>If you do not provide these details, we cannot help you — access to this vault may remain permanently locked and may be revoked if no further action is taken.</strong>
+      <strong style="color: #FCD34D;">⚠️ Verification Contact Required:</strong> Provide your unique Incident ID, active phone number, and email right now so our Security Desk can verify and assist you. <strong>Without these details, we cannot assist you and access from this device will remain locked pending formal review.</strong>
     </div>
     <button type="button" id="btn-reopen-eyes-modal" style="width: 100%; background: linear-gradient(135deg, #DC2626 0%, #991B1B 100%); color: #FFFFFF; border: 1px solid #FCA5A5; border-radius: 11px; padding: 0.82rem 1rem; font-size: 0.84rem; font-weight: 900; cursor: pointer; box-shadow: 0 4px 16px rgba(220, 38, 38, 0.35);">
-      👁️ Open Mandatory Security Form Now
+      📷 Open Mandatory Security Form Now
     </button>
   {% endif %}
 </div>

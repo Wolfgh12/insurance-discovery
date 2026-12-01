@@ -67,6 +67,7 @@ from .models import (
 )
 
 from .security_engine import (
+    attach_trusted_device_cookie,
     check_vpn_or_proxy,
     developer_release_account_lockout,
     evaluate_lockout_state,
@@ -1041,6 +1042,7 @@ def claimant_login_view(request):
         device_hash=device_hash,
         ip_address=client_ip,
         hardware_hash=hardware_hash,
+        request=request,
     )
     if lock_state['locked']:
         if request.method == 'POST':
@@ -1093,7 +1095,9 @@ def claimant_login_view(request):
                 'claimant_email': grant.claimant_email,
             }
             request.session['active_claimant_token'] = grant.access_token
-            return redirect('vault:claimant_vault', access_token=grant.access_token)
+            response = redirect('vault:claimant_vault', access_token=grant.access_token)
+            attach_trusted_device_cookie(request, response, user)
+            return response
         else:
             outcome = record_failed_attempt(
                 request=request,
@@ -1593,8 +1597,10 @@ def login_view(request):
         request.session.pop('login_security_challenge', None)
         request.session.pop('login_pending_user_id', None)
         request.session['login_lockout_email_sent'] = bool(lock_state.get('email_sent'))
-        if locked_user:
-            request.session['login_lockout_user_id'] = locked_user.id
+        if locked_user and lock_state.get('lock_scope') == 'STRANGER_SHIELD':
+            request.session['login_stranger_shield_user_id'] = locked_user.id
+        else:
+            request.session.pop('login_stranger_shield_user_id', None)
         return redirect(login_redirect_url)
 
     # 1. VPN / Proxy / Tor Interception
@@ -1606,17 +1612,18 @@ def login_view(request):
             'next': next_url,
         })
 
-    # 2. 4-Ring Persistent Lockout Check (IP + Hardware Silicon + Browser Device + Account)
-    locked_user_id = request.session.get('login_lockout_user_id')
-    session_locked_user = (
-        CustomUser.objects.filter(id=locked_user_id).first()
-        if locked_user_id else None
+    # 2. Strictly Device-Specific + Stranger-Only Shield Check (Never locks innocent owners or shared Wi-Fi)
+    shield_user_id = request.session.get('login_stranger_shield_user_id')
+    session_shield_user = (
+        CustomUser.objects.filter(id=shield_user_id).first()
+        if shield_user_id else None
     )
     device_lock_state = evaluate_lockout_state(
-        user=session_locked_user,
+        user=session_shield_user,
         device_hash=device_hash,
         ip_address=client_ip,
         hardware_hash=hardware_hash,
+        request=request,
     )
     if device_lock_state['locked']:
         if request.session.get('login_lockout_email_sent'):
@@ -1628,16 +1635,17 @@ def login_view(request):
             device_hash=device_hash,
             ip_address=client_ip,
             hardware_hash=hardware_hash,
+            request=request,
         )
         if not dev_only_state['locked']:
-            request.session.pop('login_lockout_user_id', None)
+            request.session.pop('login_stranger_shield_user_id', None)
             request.session.pop('login_lockout_email_sent', None)
         return render(request, 'registration/login.html', {
             'lockout_state': device_lock_state,
             'next': next_url,
         })
     else:
-        request.session.pop('login_lockout_user_id', None)
+        request.session.pop('login_stranger_shield_user_id', None)
         request.session.pop('login_lockout_email_sent', None)
 
     def prompt_single_saved_question(target_user):
@@ -1648,6 +1656,7 @@ def login_view(request):
             device_hash=device_hash,
             ip_address=client_ip,
             hardware_hash=hardware_hash,
+            request=request,
         )
         esc_warning = user_state.get('escalation_warning') or device_lock_state.get('escalation_warning', '')
 
@@ -1692,7 +1701,9 @@ def login_view(request):
         record_successful_login(request, target_user, device_hash, client_ip, hardware_hash=hardware_hash)
         login(request, target_user)
         messages.success(request, f"Welcome back, {target_user.first_name or target_user.username}!")
-        return redirect(next_url)
+        response = redirect(next_url)
+        attach_trusted_device_cookie(request, response, target_user)
+        return response
 
     if request.method == 'GET':
         request.session.pop('login_security_challenge', None)
@@ -1732,6 +1743,7 @@ def login_view(request):
             device_hash=device_hash,
             ip_address=client_ip,
             hardware_hash=hardware_hash,
+            request=request,
         )
         if acc_lock['locked']:
             return redirect_with_lockout(acc_lock, locked_user=user)
@@ -1747,7 +1759,9 @@ def login_view(request):
             request.session.pop('login_pending_user_id', None)
             login(request, user)
             messages.success(request, f"Identity confirmed. Welcome back, {user.first_name or user.username}!")
-            return redirect(next_destination)
+            response = redirect(next_destination)
+            attach_trusted_device_cookie(request, response, user)
+            return response
         else:
             outcome = record_failed_attempt(
                 request=request,
@@ -1839,6 +1853,7 @@ def login_view(request):
             device_hash=device_hash,
             ip_address=client_ip,
             hardware_hash=hardware_hash,
+            request=request,
         )
         if acc_lock['locked']:
             return redirect_with_lockout(acc_lock, locked_user=matched_user)
@@ -2990,10 +3005,15 @@ def lead_admin_dashboard_view(request):
         'conflict_target': conflict_param,
         'platform_config': platform_config,
         'locked_users': CustomUser.objects.filter(
-            Q(is_permanently_locked=True) | Q(login_locked_until__gt=timezone.now()) | Q(lockout_strikes__gte=1)
-        ).exclude(is_superuser=True).exclude(is_staff=True).order_by('-is_permanently_locked', '-login_locked_until'),
+            Q(stranger_shield_until__gt=timezone.now())
+            | Q(stranger_failed_attempts__gte=1)
+            | Q(is_permanently_locked=True)
+            | Q(login_locked_until__gt=timezone.now())
+        ).exclude(is_superuser=True).exclude(is_staff=True).order_by('-stranger_shield_until', '-stranger_failed_attempts', '-is_permanently_locked'),
         'locked_users_count': CustomUser.objects.filter(
-            Q(is_permanently_locked=True) | Q(login_locked_until__gt=timezone.now())
+            Q(stranger_shield_until__gt=timezone.now())
+            | Q(is_permanently_locked=True)
+            | Q(login_locked_until__gt=timezone.now())
         ).exclude(is_superuser=True).exclude(is_staff=True).count(),
         'locked_devices': DeviceLockout.objects.filter(
             Q(is_permanently_locked=True) | Q(locked_until__gt=timezone.now()) | Q(lockout_strikes__gte=1) | Q(honeypot_triggered=True) | Q(failed_attempts__gte=2)
@@ -3380,6 +3400,7 @@ def admin_login_view(request):
         device_hash=device_hash,
         ip_address=client_ip,
         hardware_hash=hardware_hash,
+        request=request,
     )
     if lock_state['locked']:
         if request.method == 'POST':
@@ -3417,7 +3438,9 @@ def admin_login_view(request):
                     record_successful_login(request, user, device_hash, client_ip, hardware_hash=hardware_hash)
                     login(request, user)
                     request.session['active_admin_role'] = 'LEAD'
-                    return redirect('vault:lead_admin_dashboard')
+                    response = redirect('vault:lead_admin_dashboard')
+                    attach_trusted_device_cookie(request, response, user)
+                    return response
                 else:
                     messages.error(request, "Access Denied: Superuser root privileges required for Lead Admin.")
             else:
@@ -3425,7 +3448,9 @@ def admin_login_view(request):
                     record_successful_login(request, user, device_hash, client_ip, hardware_hash=hardware_hash)
                     login(request, user)
                     request.session['active_admin_role'] = 'STAFF'
-                    return redirect('vault:staff_admin_dashboard')
+                    response = redirect('vault:staff_admin_dashboard')
+                    attach_trusted_device_cookie(request, response, user)
+                    return response
                 else:
                     messages.error(request, "Access Denied: Staff clearance required for Normal Admin.")
 

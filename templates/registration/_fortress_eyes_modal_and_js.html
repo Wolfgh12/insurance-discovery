@@ -12,18 +12,18 @@
     font-family: inherit;
   }
 
-  /* Two Blinking Eyes "We Are Seeing You" Sovereign Security Modal */
+  /* Dual Surveillance Camera Eyes "We Are Seeing You" Sovereign Security Modal */
   .eyes-modal-backdrop {
     display: none;
     position: fixed;
     inset: 0;
-    background: rgba(2, 6, 23, 0.92);
+    background: rgba(2, 6, 23, 0.93);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     z-index: 99999;
     align-items: center;
     justify-content: center;
-    padding: 1rem;
+    padding: 0.85rem;
     opacity: 1;
     transition: opacity 0.45s ease;
     animation: eyesFadeIn 0.28s ease forwards;
@@ -41,110 +41,190 @@
   }
 
   .eyes-modal-card {
-    background: radial-gradient(circle at top, #180A12 0%, #070F1E 58%, #040812 100%);
+    background: radial-gradient(circle at top, #1A0810 0%, #070F1E 56%, #040812 100%);
     border: 1.5px solid #EF4444;
     border-radius: 22px;
     max-width: 480px;
     width: 100%;
-    padding: 1.65rem 1.6rem 1.5rem;
+    padding: 1.5rem 1.45rem 1.4rem;
     color: #FFFFFF;
-    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.88), 0 0 42px rgba(239, 68, 68, 0.3);
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.9), 0 0 46px rgba(239, 68, 68, 0.34);
     position: relative;
     max-height: 94vh;
+    max-height: 92dvh;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     box-sizing: border-box;
     text-align: center;
   }
 
-  .eyes-stage {
+  /* Optical Surveillance Camera Housing */
+  .cam-eyes-stage {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 26px;
-    margin: 0.2rem auto 0.95rem;
-    padding: 0.85rem 1.2rem;
-    background: rgba(15, 23, 42, 0.65);
-    border: 1px solid rgba(239, 68, 68, 0.35);
+    gap: 10px;
+    margin: 0.15rem auto 0.9rem;
+    padding: 0.8rem 1.1rem 0.95rem;
+    background: linear-gradient(180deg, rgba(12, 19, 34, 0.95) 0%, rgba(5, 9, 18, 0.95) 100%);
+    border: 1px solid rgba(239, 68, 68, 0.42);
     border-radius: 16px;
+    box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.85), 0 0 22px rgba(239, 68, 68, 0.15);
     position: relative;
   }
 
-  .cyber-eye {
-    width: 82px;
-    height: 44px;
-    border-radius: 50% / 50%;
-    background: radial-gradient(circle at 50% 50%, #F8FAFC 0%, #CBD5E1 72%, #64748B 100%);
-    position: relative;
-    overflow: hidden;
-    box-shadow: 0 0 22px rgba(239, 68, 68, 0.55), inset 0 0 12px rgba(15, 23, 42, 0.65);
-    border: 2px solid #EF4444;
+  .cam-rec-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.62rem;
+    font-weight: 900;
+    color: #FCA5A5;
+    letter-spacing: 1.1px;
+    text-transform: uppercase;
   }
 
-  .cyber-eye-iris {
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 50% 50%, #020617 26%, #DC2626 42%, #7F1D1D 78%, #0F172A 100%);
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    box-shadow: 0 0 10px rgba(239, 68, 68, 0.8);
-    animation: iboxIrisScan 5.2s ease-in-out infinite;
-  }
-
-  .cyber-eye-iris::after {
-    content: "";
+  .cam-rec-dot {
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: #FFFFFF;
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    opacity: 0.92;
+    background: #EF4444;
+    box-shadow: 0 0 8px #EF4444, 0 0 14px #DC2626;
+    animation: camRecPulse 1.15s ease-in-out infinite;
   }
 
-  .cyber-eye-lid {
-    position: absolute;
-    left: -4px;
-    right: -4px;
-    height: 55%;
-    background: #0B1220;
-    z-index: 3;
-    transition: transform 0.08s ease;
+  @keyframes camRecPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.3; transform: scale(0.8); }
   }
 
-  .cyber-eye-lid.top {
+  .cam-lenses-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 30px;
+  }
+
+  .cam-eye {
+    width: 76px;
+    height: 76px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 28%, #334155 0%, #0F172A 45%, #020617 100%);
+    border: 2.5px solid #475569;
+    box-shadow:
+      0 0 0 2px #020617,
+      0 0 0 3.5px rgba(239, 68, 68, 0.55),
+      0 0 22px rgba(239, 68, 68, 0.42),
+      inset 0 6px 14px rgba(0, 0, 0, 0.9);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Outer machined aperture ring + subtle crosshair reticles */
+  .cam-eye::before {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    border-radius: 50%;
+    border: 1.5px dashed rgba(148, 163, 184, 0.35);
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .cam-eye::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: radial-gradient(circle at 28% 24%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 24%, transparent 50%);
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  /* Pan-tilt optical lens housing moved smoothly by JS */
+  .cam-gimbal {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 50%, #1E070A 0%, #090D16 62%, #020617 100%);
+    border: 1.5px solid rgba(239, 68, 68, 0.72);
+    box-shadow: inset 0 0 12px rgba(239, 68, 68, 0.5), 0 0 14px rgba(220, 38, 38, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    will-change: transform;
+    z-index: 1;
+  }
+
+  /* Glowing Red Optical Cornea */
+  .cam-red-cornea {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 50%, #FFFFFF 0%, #FCA5A5 18%, #EF4444 46%, #991B1B 76%, #450A0A 100%);
+    box-shadow:
+      0 0 8px #EF4444,
+      0 0 18px rgba(239, 68, 68, 0.9),
+      0 0 30px rgba(220, 38, 38, 0.65);
+    position: relative;
+    transition: transform 0.25s ease, box-shadow 0.25s ease;
+  }
+
+  .cam-red-cornea::after {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.95);
+    position: absolute;
+    top: 3px;
+    right: 4px;
+  }
+
+  .cam-eye.focus-lock .cam-red-cornea {
+    transform: scale(1.16);
+    box-shadow:
+      0 0 12px #FFFFFF,
+      0 0 24px #EF4444,
+      0 0 40px rgba(239, 68, 68, 0.95);
+  }
+
+  /* Mechanical Camera Shutter Blink */
+  .cam-shutter {
+    position: absolute;
+    left: -2px;
+    right: -2px;
+    height: 54%;
+    background: linear-gradient(180deg, #0F172A 0%, #020617 100%);
+    z-index: 5;
+    pointer-events: none;
+  }
+  .cam-shutter.top {
     top: 0;
-    border-bottom: 2px solid #EF4444;
-    transform: translateY(-100%);
-    animation: iboxBlinkTop 4.2s infinite;
+    border-bottom: 1.5px solid rgba(239, 68, 68, 0.75);
+    transform: translateY(-102%);
+    animation: camShutterTop 5.4s infinite;
   }
-
-  .cyber-eye-lid.bottom {
+  .cam-shutter.bottom {
     bottom: 0;
-    border-top: 2px solid #EF4444;
-    transform: translateY(100%);
-    animation: iboxBlinkBottom 4.2s infinite;
+    border-top: 1.5px solid rgba(239, 68, 68, 0.75);
+    transform: translateY(102%);
+    animation: camShutterBottom 5.4s infinite;
   }
 
-  @keyframes iboxBlinkTop {
-    0%, 44%, 50%, 91%, 97%, 100% { transform: translateY(-100%); }
-    47%, 94% { transform: translateY(0%); }
+  @keyframes camShutterTop {
+    0%, 45%, 50%, 92%, 97%, 100% { transform: translateY(-102%); }
+    47.5%, 94.5% { transform: translateY(0%); }
   }
-
-  @keyframes iboxBlinkBottom {
-    0%, 44%, 50%, 91%, 97%, 100% { transform: translateY(100%); }
-    47%, 94% { transform: translateY(0%); }
-  }
-
-  @keyframes iboxIrisScan {
-    0%, 100% { transform: translate(-50%, -50%); }
-    20% { transform: translate(-68%, -50%); }
-    45% { transform: translate(-50%, -50%); }
-    70% { transform: translate(-32%, -50%); }
-    88% { transform: translate(-50%, -44%); }
+  @keyframes camShutterBottom {
+    0%, 45%, 50%, 92%, 97%, 100% { transform: translateY(102%); }
+    47.5%, 94.5% { transform: translateY(0%); }
   }
 
   .eyes-copy-strip {
@@ -152,7 +232,7 @@
     border: 1.5px dashed #EF4444;
     border-radius: 12px;
     padding: 0.65rem 0.85rem;
-    margin-bottom: 0.85rem;
+    margin-bottom: 0.8rem;
     text-align: center;
   }
 
@@ -181,7 +261,7 @@
     border: 1.5px solid rgba(6, 182, 212, 0.4);
     background: rgba(15, 23, 42, 0.9);
     color: #FFFFFF;
-    font-size: 0.9rem;
+    font-size: 16px; /* Prevents iOS Safari auto-zoom on focus */
     outline: none;
     margin-bottom: 0.7rem;
     font-family: inherit;
@@ -235,17 +315,27 @@
       </div>
     </div>
 
-    <!-- Two Animated Blinking Eyes -->
-    <div class="eyes-stage" aria-hidden="true">
-      <div class="cyber-eye">
-        <div class="cyber-eye-lid top"></div>
-        <div class="cyber-eye-iris"></div>
-        <div class="cyber-eye-lid bottom"></div>
+    <!-- Dual Optical Surveillance Camera Eyes with Glowing Red Tracking Cornea -->
+    <div class="cam-eyes-stage" aria-hidden="true">
+      <div class="cam-rec-bar">
+        <span class="cam-rec-dot"></span>
+        <span>OPTICAL LOCK • ACTIVE TRACKING</span>
       </div>
-      <div class="cyber-eye">
-        <div class="cyber-eye-lid top"></div>
-        <div class="cyber-eye-iris"></div>
-        <div class="cyber-eye-lid bottom"></div>
+      <div class="cam-lenses-row">
+        <div class="cam-eye js-cam-eye">
+          <div class="cam-shutter top"></div>
+          <div class="cam-gimbal js-cam-gimbal">
+            <div class="cam-red-cornea"></div>
+          </div>
+          <div class="cam-shutter bottom"></div>
+        </div>
+        <div class="cam-eye js-cam-eye">
+          <div class="cam-shutter top"></div>
+          <div class="cam-gimbal js-cam-gimbal">
+            <div class="cam-red-cornea"></div>
+          </div>
+          <div class="cam-shutter bottom"></div>
+        </div>
       </div>
     </div>
 
@@ -253,15 +343,15 @@
       We Are Seeing You.
     </h2>
 
-    <p style="margin: 0 0 0.8rem; font-size: 0.81rem; color: #CBD5E1; line-height: 1.5;">
-      <strong>InheritanceBox is a real, live production national estate system</strong> — not a toy, prototype, or testing playground. Every failed sign-in attempt is actively monitored, network-traced, and sealed under Ghana's Cybersecurity Act, 2020 (Act 1038).
+    <p style="margin: 0 0 0.75rem; font-size: 0.81rem; color: #CBD5E1; line-height: 1.5;">
+      <strong>InheritanceBox is a real, live production national estate system</strong> — not a toy, prototype, or testing playground. Unauthorized sign-in activity on this device is actively monitored, network-traced, and sealed under Ghana's Cybersecurity Act, 2020 (Act 1038).
     </p>
 
-    <!-- Live Lockout Countdown Timer Inside the Blinking-Eyes Modal -->
+    <!-- Live Lockout Countdown Timer Inside the Camera-Eyes Modal -->
     {% if not lockout_state.permanent and lockout_state.seconds_remaining %}
-      <div style="background: rgba(15, 23, 42, 0.9); border: 1.5px solid rgba(245, 158, 11, 0.6); border-radius: 12px; padding: 0.65rem 0.9rem; margin-bottom: 0.8rem;">
+      <div style="background: rgba(15, 23, 42, 0.9); border: 1.5px solid rgba(245, 158, 11, 0.6); border-radius: 12px; padding: 0.65rem 0.9rem; margin-bottom: 0.75rem;">
         <div style="font-size: 0.65rem; font-weight: 900; color: #FCD34D; text-transform: uppercase; letter-spacing: 0.7px; margin-bottom: 2px;">
-          ⏱️ Security Lock Countdown
+          ⏱️ Device Security Lock Countdown
         </div>
         <div id="eyes-modal-countdown" class="js-lockout-countdown" data-seconds="{{ lockout_state.seconds_remaining }}" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.45rem; font-weight: 900; color: #FFFFFF; letter-spacing: 1.5px;">
           00:00:00
@@ -271,13 +361,13 @@
         </div>
       </div>
     {% else %}
-      <div style="background: rgba(220, 38, 38, 0.2); border: 1.5px solid #EF4444; border-radius: 12px; padding: 0.65rem 0.9rem; margin-bottom: 0.8rem; font-size: 0.75rem; color: #FECACA; font-weight: 800;">
-        ⛔ PERMANENT SECURITY SEAL • NO AUTOMATIC TIMER
+      <div style="background: rgba(220, 38, 38, 0.2); border: 1.5px solid #EF4444; border-radius: 12px; padding: 0.65rem 0.9rem; margin-bottom: 0.75rem; font-size: 0.75rem; color: #FECACA; font-weight: 800;">
+        ⛔ PERMANENT DEVICE SECURITY SEAL • NO AUTOMATIC TIMER
       </div>
     {% endif %}
 
     {% if lockout_state.geo_location or lockout_state.geo_isp %}
-      <div style="background: rgba(2, 6, 23, 0.85); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 10px; padding: 0.55rem 0.8rem; margin-bottom: 0.85rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.71rem; color: #FCA5A5; text-align: left;">
+      <div style="background: rgba(2, 6, 23, 0.85); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 10px; padding: 0.55rem 0.8rem; margin-bottom: 0.8rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.71rem; color: #FCA5A5; text-align: left;">
         <div><strong>Detected Area:</strong> {{ lockout_state.geo_location|default:"Traced" }}</div>
         {% if lockout_state.geo_isp %}<div><strong>Network Carrier:</strong> {{ lockout_state.geo_isp }}</div>{% endif %}
       </div>
@@ -288,7 +378,7 @@
         ⚠️ Mandatory Action Required — Complete Before Leaving
       </div>
       <p style="margin: 0 0 0.75rem; font-size: 0.76rem; color: #E2E8F0; line-height: 1.5;">
-        Copy your unique Security Incident ID above and enter your active phone number and email address below. <strong style="color: #FCA5A5;">This form cannot be closed until completed or until the lock timer elapses. Without these details, our Security Desk cannot contact or assist you, and this vault may remain permanently locked and subject to revocation.</strong>
+        Copy your unique Security Incident ID above and enter your active phone number and email address below. <strong style="color: #FCA5A5;">This notice cannot be closed until completed or until the lock timer elapses. Without these details, our Security Desk cannot verify or assist you, and access from this device will remain locked.</strong>
       </p>
 
       {% if messages %}
@@ -465,7 +555,101 @@
       });
     });
 
-    // 4. Blinking Eyes Modal & Unclosable Navigation Lock Controller
+    // 4. Dual Optical Camera-Eyes 4-Layer Silent Tracking Engine (60fps Mechanical Gimbal)
+    const camEyes = Array.from(document.querySelectorAll('.js-cam-eye'));
+    const camGimbals = Array.from(document.querySelectorAll('.js-cam-gimbal'));
+    if (camEyes.length > 0 && camGimbals.length === camEyes.length) {
+      const MAX_OFFSET = 13;
+      const state = camEyes.map(() => ({ cx: 0, cy: 0, tx: 0, ty: 0 }));
+      let lastInputMs = Date.now();
+      let isFocusLocked = false;
+
+      function aimLensesAtPoint(px, py) {
+        lastInputMs = Date.now();
+        if (isFocusLocked) {
+          isFocusLocked = false;
+          camEyes.forEach(el => el.classList.remove('focus-lock'));
+        }
+        camEyes.forEach((eye, idx) => {
+          const rect = eye.getBoundingClientRect();
+          if (!rect.width) return;
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          const dx = px - cx;
+          const dy = py - cy;
+          const angle = Math.atan2(dy, dx);
+          const dist = Math.min(MAX_OFFSET, Math.hypot(dx, dy) / 14);
+          state[idx].tx = Math.cos(angle) * dist;
+          state[idx].ty = Math.sin(angle) * dist;
+        });
+      }
+
+      // Layer A: Continuous desktop mouse & pointer lock
+      window.addEventListener('mousemove', function (e) {
+        aimLensesAtPoint(e.clientX, e.clientY);
+      }, { passive: true });
+
+      // Layer B: Mobile touch + active input-field gaze lock
+      window.addEventListener('touchstart', function (e) {
+        if (e.touches && e.touches[0]) {
+          aimLensesAtPoint(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+      window.addEventListener('touchmove', function (e) {
+        if (e.touches && e.touches[0]) {
+          aimLensesAtPoint(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+
+      document.querySelectorAll('#we-are-seeing-you-modal input, #we-are-seeing-you-modal button').forEach(function (field) {
+        ['focus', 'input', 'click'].forEach(function (evtName) {
+          field.addEventListener(evtName, function () {
+            const r = field.getBoundingClientRect();
+            if (r.width) {
+              aimLensesAtPoint(r.left + r.width / 2, r.top + r.height / 2);
+            }
+          }, { passive: true });
+        });
+      });
+
+      // Layer C: Passive mobile tilt counter-pan (moves red sensors against hand tilt)
+      window.addEventListener('deviceorientation', function (e) {
+        if (typeof e.gamma !== 'number' || typeof e.beta !== 'number') return;
+        const clampedX = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, (-e.gamma / 30) * MAX_OFFSET));
+        const clampedY = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, ((45 - e.beta) / 35) * MAX_OFFSET));
+        if (Math.abs(clampedX) > 1.2 || Math.abs(clampedY) > 1.2) {
+          lastInputMs = Date.now();
+          state.forEach(s => {
+            s.tx = clampedX;
+            s.ty = clampedY;
+          });
+        }
+      }, { passive: true });
+
+      // Layer D: 60fps mechanical lerp + Dead-Center Focus Stare after 1.6s of stillness
+      function animateCameraGimbals() {
+        const idleMs = Date.now() - lastInputMs;
+        if (idleMs > 1600) {
+          state.forEach(s => {
+            s.tx = 0;
+            s.ty = 0;
+          });
+          if (!isFocusLocked) {
+            isFocusLocked = true;
+            camEyes.forEach(el => el.classList.add('focus-lock'));
+          }
+        }
+        state.forEach((s, idx) => {
+          s.cx += (s.tx - s.cx) * 0.14;
+          s.cy += (s.ty - s.cy) * 0.14;
+          camGimbals[idx].style.transform = `translate3d(${s.cx.toFixed(2)}px, ${s.cy.toFixed(2)}px, 0)`;
+        });
+        window.requestAnimationFrame(animateCameraGimbals);
+      }
+      window.requestAnimationFrame(animateCameraGimbals);
+    }
+
+    // 5. Camera-Eyes Modal & Unclosable Navigation Lock Controller
     const eyesModal = document.getElementById('we-are-seeing-you-modal');
     const closeEyesBtn = document.getElementById('btn-close-eyes-modal');
     const reopenEyesBtn = document.getElementById('btn-reopen-eyes-modal');
@@ -495,7 +679,6 @@
       }
 
       if (isForcedTrap) {
-        // Block Escape key from dismissing the modal
         document.addEventListener('keydown', function (e) {
           if (e.key === 'Escape' && !allowCleanExit) {
             e.preventDefault();
@@ -503,7 +686,6 @@
           }
         }, true);
 
-        // Trap browser Back button while mandatory form is incomplete
         try {
           window.history.pushState({ iboxLocked: true }, '', window.location.href);
           window.addEventListener('popstate', function () {
@@ -515,7 +697,6 @@
           });
         } catch (e) {}
 
-        // Prompt browser leave warning if user tries to close/leave before submitting
         window.addEventListener('beforeunload', function (e) {
           if (!allowCleanExit) {
             e.preventDefault();
@@ -525,7 +706,7 @@
       }
     }
 
-    // 5. Synchronized Wall-Clock Countdown Timer (Eyes Modal + Lock Card) -> Natural Auto-Release at 00:00:00
+    // 6. Synchronized Wall-Clock Countdown Timer -> Natural Auto-Release at 00:00:00
     const timerNodes = Array.from(document.querySelectorAll('.js-lockout-countdown'));
     if (timerNodes.length > 0) {
       const initialSeconds = parseInt(timerNodes[0].getAttribute('data-seconds') || '0', 10);
@@ -542,7 +723,6 @@
           if (timerId) clearInterval(timerId);
           timerNodes.forEach(function (el) { el.textContent = '00:00:00'; });
 
-          // Fade out blinking eyes naturally before clean GET reload restores sign-in
           if (eyesModal && eyesModal.classList.contains('active')) {
             eyesModal.classList.add('closing-naturally');
             document.body.style.overflow = '';
@@ -571,7 +751,7 @@
       }
     }
 
-    // 6. Enforce Exact Security Incident ID Match Before Modal Form Submission
+    // 7. Enforce Exact Security Incident ID Match Before Modal Form Submission
     const eyesForm = document.getElementById('eyes-callback-form');
     const incInput = document.getElementById('eyes-incident-id-input');
     const incErr = document.getElementById('eyes-incident-error');
@@ -595,7 +775,6 @@
           incInput.focus();
           return;
         }
-        // Release beforeunload trap cleanly for valid form submission
         allowCleanExit = true;
       });
     }

@@ -9,6 +9,7 @@ from urllib.parse import unquote
 
 import requests
 from django.conf import settings
+from django.core import signing
 from django.core.mail import send_mail
 from django.db.models import Q
 from django.utils import timezone
@@ -25,7 +26,7 @@ from .models import (
 
 logger = logging.getLogger(__name__)
 
-# Escalating Lockout Ladder (Never disclosed publicly in UI copy)
+# Escalating Device-Specific Lockout Ladder (Never disclosed publicly in UI copy)
 COOLDOWN_LADDER_HOURS = {
     2: 1,
     3: 2,
@@ -33,6 +34,14 @@ COOLDOWN_LADDER_HOURS = {
     5: 8,
     6: 24,
 }
+
+# OWASP Signed HttpOnly Trusted Device Cookie & Stranger-Only Shield Constants
+TRUSTED_DEVICE_COOKIE_NAME = "ibox_td"
+TRUSTED_DEVICE_SALT = "ibox-trusted-devices-v1"
+TRUSTED_DEVICE_MAX_AGE = 90 * 86400  # 90 days
+STRANGER_SHIELD_THRESHOLD = 5        # Unrecognized stranger failures before Stranger-Only Shield activates
+STRANGER_SHIELD_BASE_HOURS = 6
+STRANGER_SHIELD_EXTENDED_HOURS = 24
 
 
 def get_master_key_holder_username():
@@ -65,6 +74,81 @@ def generate_incident_id():
         if not exists:
             return candidate
     return f"IBOX-SEC-{year}-{secrets.token_hex(6).upper()}"
+
+
+def _load_trusted_device_entries(request):
+    """Reads and cryptographically verifies the signed HttpOnly Trusted Device cookie."""
+    if not request:
+        return []
+    raw_cookie = request.COOKIES.get(TRUSTED_DEVICE_COOKIE_NAME)
+    if not raw_cookie:
+        return []
+    try:
+        entries = signing.loads(
+            raw_cookie,
+            salt=TRUSTED_DEVICE_SALT,
+            max_age=TRUSTED_DEVICE_MAX_AGE,
+        )
+        if isinstance(entries, list):
+            return [
+                [int(item[0]), int(item[1])]
+                for item in entries
+                if isinstance(item, (list, tuple)) and len(item) == 2
+            ]
+    except Exception:
+        return []
+    return []
+
+
+def is_trusted_device_for_user(request, user):
+    """
+    Returns True strictly when the incoming request carries a valid HMAC-signed HttpOnly
+    Trusted Device cookie matching both user.pk and user.trusted_device_version.
+    """
+    if not request or not user or not getattr(user, "pk", None):
+        return False
+    expected_version = int(getattr(user, "trusted_device_version", 1) or 1)
+    entries = _load_trusted_device_entries(request)
+    return [int(user.pk), expected_version] in entries
+
+
+def attach_trusted_device_cookie(request, response, user):
+    """
+    Stamps an HMAC-signed, HttpOnly, SameSite=Lax Trusted Device cookie on the HTTP response
+    after full authentication. Supports up to 5 accounts per shared family device and can be
+    instantly revoked by incrementing user.trusted_device_version.
+    """
+    if not response or not user or not getattr(user, "pk", None):
+        return response
+    version = int(getattr(user, "trusted_device_version", 1) or 1)
+    entries = [
+        item for item in _load_trusted_device_entries(request)
+        if item[0] != int(user.pk)
+    ]
+    entries.append([int(user.pk), version])
+    entries = entries[-5:]
+
+    signed_payload = signing.dumps(entries, salt=TRUSTED_DEVICE_SALT)
+    response.set_cookie(
+        TRUSTED_DEVICE_COOKIE_NAME,
+        signed_payload,
+        max_age=TRUSTED_DEVICE_MAX_AGE,
+        httponly=True,
+        secure=not settings.DEBUG,
+        samesite="Lax",
+        path="/",
+    )
+    return response
+
+
+def developer_revoke_trusted_devices(target_user):
+    """
+    Master Key Holder action: increments trusted_device_version so every previously issued
+    Trusted Device cookie for this user (e.g. on a lost or stolen phone) becomes invalid immediately.
+    """
+    target_user.trusted_device_version = int(getattr(target_user, "trusted_device_version", 1) or 1) + 1
+    target_user.save(update_fields=["trusted_device_version"])
+    return target_user.trusted_device_version
 
 
 def get_real_client_ip(request):
@@ -513,12 +597,72 @@ def send_new_device_login_alert(user, ip_address, geo_info, user_agent):
     return _send_security_email(user, subject, body)
 
 
+def send_stranger_attempt_alert_email(user, ip_address, user_agent, stage_label, incident_id="", geo_info=None, shield_hours=0):
+    """Alerts an innocent policyholder that an unrecognized device was blocked while their own trusted device stays unlocked."""
+    now_str = timezone.now().strftime("%Y-%m-%d %H:%M GMT")
+    loc = (geo_info or {}).get("location_label") or "Traced Network"
+    isp = (geo_info or {}).get("isp") or "Unknown Provider"
+    shield_note = (
+        f"Our Stranger-Only Shield has also blocked all unrecognized devices from targeting your account for "
+        f"{_hour_label(shield_hours).lower()}. Your own trusted device remains 100% unlocked and unaffected."
+        if shield_hours
+        else "We immediately blocked that specific device. Your own trusted device remains 100% unlocked and unaffected."
+    )
+    subject = f"InheritanceBox Security Notice | Unrecognized Device Blocked ({incident_id or 'ACTIVE'})"
+    body = (
+        f"Hello {user.first_name or user.username},\n\n"
+        f"An unrecognized device failed sign-in verification ({stage_label}) on your InheritanceBox ibox.\n\n"
+        f"{shield_note}\n\n"
+        f"Sealed Forensic Summary:\n"
+        f"- Incident ID: {incident_id or 'SEALED'}\n"
+        f"- Time: {now_str}\n"
+        f"- Traced Location: {loc}\n"
+        f"- Network / ISP: {isp}\n"
+        f"- IP Address: {ip_address}\n"
+        f"- Browser/Device: {(user_agent or 'Unknown')[:140]}\n\n"
+        f"No action is required if you recognize this as a mistyped attempt. If this was not you, your estate "
+        f"remains fully protected and you can continue signing in normally from your trusted device.\n\n"
+        f"InheritanceBox National Security & Compliance Desk"
+    )
+    return _send_security_email(user, subject, body)
+
+
+def send_stranger_attempt_alert_email(user, ip_address, user_agent, stage_label, incident_id="", geo_info=None, shield_hours=0):
+    """Alerts an innocent policyholder that an unrecognized device was blocked while their own trusted device stays unlocked."""
+    now_str = timezone.now().strftime("%Y-%m-%d %H:%M GMT")
+    loc = (geo_info or {}).get("location_label") or "Traced Network"
+    isp = (geo_info or {}).get("isp") or "Unknown Provider"
+    shield_note = (
+        f"Our Stranger-Only Shield has also blocked all unrecognized devices from targeting your account for "
+        f"{_hour_label(shield_hours).lower()}. Your own trusted device remains 100% unlocked and unaffected."
+        if shield_hours
+        else "We immediately blocked that specific device. Your own trusted device remains 100% unlocked and unaffected."
+    )
+    subject = f"InheritanceBox Security Notice | Unrecognized Device Blocked ({incident_id or 'ACTIVE'})"
+    body = (
+        f"Hello {user.first_name or user.username},\n\n"
+        f"An unrecognized device failed sign-in verification ({stage_label}) on your InheritanceBox ibox.\n\n"
+        f"{shield_note}\n\n"
+        f"Sealed Forensic Summary:\n"
+        f"- Incident ID: {incident_id or 'SEALED'}\n"
+        f"- Time: {now_str}\n"
+        f"- Traced Location: {loc}\n"
+        f"- Network / ISP: {isp}\n"
+        f"- IP Address: {ip_address}\n"
+        f"- Browser/Device: {(user_agent or 'Unknown')[:140]}\n\n"
+        f"No action is required if you recognize this as a mistyped attempt. If this was not you, your estate "
+        f"remains fully protected and you can continue signing in normally from your trusted device.\n\n"
+        f"InheritanceBox National Security & Compliance Desk"
+    )
+    return _send_security_email(user, subject, body)
+
+
 def send_unlock_restored_email(user):
-    subject = "InheritanceBox | Your Vault Access Has Been Restored"
+    subject = "InheritanceBox | Your Vault Security Shield Has Been Cleared"
     body = (
         f"Hello {user.first_name or user.username},\n\n"
         f"Following verification and clearance by our Master Key Holder, the security restriction on your "
-        f"InheritanceBox ibox has been lifted and your account has been restored to a fresh slate.\n\n"
+        f"InheritanceBox ibox has been cleared and restored to a fresh slate.\n\n"
         f"You may now sign in normally at https://inheritancebox.com/login/ .\n\n"
         f"InheritanceBox National Security & Compliance Desk"
     )
@@ -527,17 +671,16 @@ def send_unlock_restored_email(user):
 
 def _get_matching_device_records(device_hash=None, hardware_hash=None, ip_address=None):
     """
-    4-Ring Lookup: Finds ALL DeviceLockout records sharing the same browser hash,
-    cross-browser Hardware Silicon hash, OR IP address (including 127.0.0.1 locally
-    so switching browsers/devices on the same network cannot bypass a lock).
+    Strictly Device-Specific Lookup (Hardware Silicon + Browser Fingerprint ONLY).
+    Deliberately excludes ip_address from lockout matching so innocent coworkers,
+    family members, and citizens sharing office Wi-Fi or MTN/Telecel CGNAT IPs
+    are NEVER locked out by another person's failed attempts.
     """
     q = Q()
     if device_hash:
         q |= Q(device_hash=device_hash)
     if hardware_hash:
         q |= Q(hardware_hash=hardware_hash)
-    if ip_address:
-        q |= Q(ip_address=ip_address)
     if not q:
         return []
     return list(DeviceLockout.objects.filter(q).order_by("-is_permanently_locked", "-locked_until", "-failed_attempts", "-updated_at"))
@@ -615,15 +758,20 @@ def _resolve_active_trace_fields(rec, user=None, ip_address=None, request=None):
             inc_id = last_log.incident_id
     if not inc_id:
         inc_id = generate_incident_id()
-    target_ip = (user.last_failed_ip if user and user.last_failed_ip else None) or ip_address
+    target_ip = ip_address or (user.last_failed_ip if user and user.last_failed_ip else None)
     geo = resolve_ip_intelligence(request, target_ip)
     return inc_id, geo["location_label"], geo["isp"] or "Traced Network Provider"
 
 
 def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardware_hash=None, request=None):
     """
-    Evaluates all 4 rings (Policyholder Account + IP Address + Cross-Browser Hardware Silicon + Browser Device).
-    If ANY ring is locked, self-heals any blank trace fields and returns the strictest active lock immediately.
+    Strictly Device-Specific + Trusted Device + Stranger-Only Shield Evaluator:
+      1. Device Ring (Hardware Silicon + Browser Fingerprint ONLY — never IP):
+         Blocks only the offending physical device/browser.
+      2. Stranger-Only Shield (on Policyholder Account):
+         If a coordinated multi-device attack hits a policyholder (5+ stranger failures),
+         unrecognized stranger devices are blocked while the innocent owner's signed
+         HttpOnly Trusted Device cookie bypasses the shield 100% unlocked.
     """
     now = timezone.now()
     active_fails = 0
@@ -632,62 +780,11 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
     records = _get_matching_device_records(
         device_hash=device_hash,
         hardware_hash=hardware_hash,
-        ip_address=ip_address,
     )
     primary_rec = records[0] if records else None
     callback_submitted = any(bool(r.callback_phone or r.callback_email) for r in records)
 
-    # Ring 4: Policyholder Account Lock (Superusers/Staff are exempt from account-level lock)
-    if user and not (user.is_superuser or user.is_staff):
-        if user.is_permanently_locked or user.lockout_strikes >= 2 or user.failed_login_attempts >= 7:
-            inc_id, geo_location, geo_isp = _resolve_active_trace_fields(
-                primary_rec, user=user, ip_address=ip_address, request=request
-            )
-            meta = _tier_meta(7, is_permanent=True)
-            return {
-                "locked": True,
-                "permanent": True,
-                "strike": 2,
-                "seconds_remaining": 0,
-                "in_probation": False,
-                "failed_attempts": user.failed_login_attempts,
-                "email_sent": bool(user.email),
-                "incident_id": inc_id,
-                "geo_location": geo_location,
-                "geo_isp": geo_isp,
-                "callback_submitted": callback_submitted,
-                "reason": user.lockout_reason
-                or "This vault has been permanently sealed following repeated unauthorized access attempts. Your network and hardware trace have been preserved.",
-                **meta,
-            }
-        if user.login_locked_until and user.login_locked_until > now:
-            secs = max(1, int((user.login_locked_until - now).total_seconds()))
-            tier_fails = max(2, min(6, user.failed_login_attempts or 2))
-            inc_id, geo_location, geo_isp = _resolve_active_trace_fields(
-                primary_rec, user=user, ip_address=ip_address, request=request
-            )
-            meta = _tier_meta(tier_fails, is_permanent=False)
-            return {
-                "locked": True,
-                "permanent": False,
-                "strike": 1 if tier_fails >= 6 else 0,
-                "seconds_remaining": secs,
-                "in_probation": False,
-                "failed_attempts": tier_fails,
-                "email_sent": bool(user.email),
-                "incident_id": inc_id,
-                "geo_location": geo_location,
-                "geo_isp": geo_isp,
-                "callback_submitted": callback_submitted,
-                "reason": user.lockout_reason
-                or "Access has been temporarily locked to protect this production estate vault. Your session and network route have been logged.",
-                **meta,
-            }
-        active_fails = max(active_fails, user.failed_login_attempts)
-        if user.lockout_strikes == 1 or user.failed_login_attempts >= 6:
-            in_probation = True
-
-    # Rings 1, 2 & 3: Strictest Lock Across IP, Hardware Silicon, and Browser Hash
+    # Layer 1: Strictly Device-Specific Lockout (Hardware Silicon + Browser Hash ONLY)
     best_timed_rec = None
     best_timed_secs = 0
 
@@ -700,6 +797,7 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
             meta = _tier_meta(7, is_permanent=True, honeypot=rec.honeypot_triggered)
             return {
                 "locked": True,
+                "lock_scope": "DEVICE",
                 "permanent": True,
                 "strike": 2,
                 "seconds_remaining": 0,
@@ -711,9 +809,9 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
                 "geo_isp": geo_isp,
                 "callback_submitted": callback_submitted,
                 "reason": (
-                    "Automated intrusion activity was intercepted and permanently sealed."
+                    "Automated intrusion activity from this device was intercepted and permanently sealed."
                     if rec.honeypot_triggered
-                    else "Access from this device and network has been permanently revoked due to repeated unauthorized sign-in attempts."
+                    else "Access from this specific device has been permanently revoked due to repeated unauthorized sign-in attempts."
                 ),
                 **meta,
             }
@@ -733,6 +831,7 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
         meta = _tier_meta(tier_fails, is_permanent=False)
         return {
             "locked": True,
+            "lock_scope": "DEVICE",
             "permanent": False,
             "strike": 1 if tier_fails >= 6 else 0,
             "seconds_remaining": best_timed_secs,
@@ -743,24 +842,56 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
             "geo_location": geo_location,
             "geo_isp": geo_isp,
             "callback_submitted": callback_submitted,
-            "reason": "Access from this device and network has been temporarily locked following repeated unsuccessful sign-in attempts.",
+            "reason": "Access from this specific device has been temporarily locked following repeated unsuccessful sign-in attempts.",
             **meta,
         }
+
+    # Layer 2: Stranger-Only Shield (Blocks coordinated unknown-device attacks; NEVER locks owner's Trusted Device)
+    if user and not (user.is_superuser or user.is_staff):
+        trusted_owner = is_trusted_device_for_user(request, user)
+        if not trusted_owner and user.stranger_shield_until and user.stranger_shield_until > now:
+            secs = max(1, int((user.stranger_shield_until - now).total_seconds()))
+            inc_id, geo_location, geo_isp = _resolve_active_trace_fields(
+                primary_rec, user=user, ip_address=ip_address, request=request
+            )
+            return {
+                "locked": True,
+                "lock_scope": "STRANGER_SHIELD",
+                "permanent": False,
+                "strike": 1,
+                "seconds_remaining": secs,
+                "in_probation": False,
+                "failed_attempts": user.stranger_failed_attempts,
+                "email_sent": bool(user.email),
+                "incident_id": inc_id,
+                "geo_location": geo_location,
+                "geo_isp": geo_isp,
+                "callback_submitted": callback_submitted,
+                "badge_label": "Stranger-Only Shield Active",
+                "headline": "Unrecognized Device Blocked",
+                "next_penalty_warning": "This vault is protected by Stranger-Only Shield following suspicious activity from unrecognized devices.",
+                "cooldown_hours": max(1, int(secs // 3600) or 1),
+                "reason": (
+                    "Sign-in from unrecognized devices is temporarily restricted to protect this vault from "
+                    "coordinated probing. The rightful owner's trusted device remains unaffected."
+                ),
+            }
 
     escalation_warning = ""
     if in_probation:
         escalation_warning = (
-            "Your previous security restriction has ended. Verify your credentials carefully — "
-            "another unsuccessful attempt will trigger a permanent security seal."
+            "Your previous device security restriction has ended. Verify your credentials carefully — "
+            "another unsuccessful attempt from this device will trigger a permanent device seal."
         )
     elif active_fails >= 2:
         escalation_warning = (
-            "A prior security restriction on this connection has ended. Ensure your credentials are exact "
+            "A prior security restriction on this device has ended. Ensure your credentials are exact "
             "before attempting sign-in."
         )
 
     return {
         "locked": False,
+        "lock_scope": "",
         "permanent": False,
         "strike": 1 if in_probation else 0,
         "seconds_remaining": 0,
@@ -769,6 +900,7 @@ def evaluate_lockout_state(user=None, device_hash=None, ip_address=None, hardwar
         "escalation_warning": escalation_warning,
         "reason": "",
     }
+
 
 def record_failed_attempt(
     request,
@@ -783,8 +915,9 @@ def record_failed_attempt(
     honeypot_triggered=False,
 ):
     """
-    Records a failed login attempt across ALL 4 rings with silent forensic geolocation,
-    timezone spoof detection, internal identity cross-matching, and instant honeypot bans.
+    Records a failed login attempt strictly on the offending device (Hardware Silicon + Browser Hash)
+    with silent IP/Geolocation/ISP forensics and Stranger-Only Shield escalation against coordinated
+    unknown-device attacks. NEVER locks an innocent policyholder's account or Trusted Device.
     """
     now = timezone.now()
     user_agent = (request.META.get("HTTP_USER_AGENT") or "Unknown")[:500]
@@ -799,18 +932,21 @@ def record_failed_attempt(
     known_id = _find_possible_known_identity(device_hash, hardware_hash, ip_address, exclude_user=user)
     incident_id = generate_incident_id()
 
+    is_trusted_cookie = is_trusted_device_for_user(request, user)
     is_known_device = bool(
-        user and (
-            (user.last_known_device_hash and user.last_known_device_hash == device_hash)
-            or (hardware_hash and user.last_known_hardware_hash and user.last_known_hardware_hash == hardware_hash)
+        is_trusted_cookie
+        or (
+            user and (
+                (user.last_known_device_hash and user.last_known_device_hash == device_hash)
+                or (hardware_hash and user.last_known_hardware_hash and user.last_known_hardware_hash == hardware_hash)
+            )
         )
     )
 
-    # Pull all sibling records across IP, Hardware Silicon, and Browser Hash so switching browsers never resets count
+    # Pull sibling records strictly by Hardware Silicon + Browser Hash (NEVER merging across shared Wi-Fi/CGNAT IPs)
     existing_records = _get_matching_device_records(
         device_hash=device_hash,
         hardware_hash=hardware_hash,
-        ip_address=ip_address,
     )
     highest_ring_fails = max([r.failed_attempts for r in existing_records], default=0)
     any_ring_perm = any(r.is_permanently_locked or r.honeypot_triggered for r in existing_records)
@@ -849,10 +985,11 @@ def record_failed_attempt(
         dev.locked_until = None
         if honeypot_triggered:
             dev.honeypot_triggered = True
-        resulting_action = "LOCKED_HONEYPOT_PERMANENT" if honeypot_triggered else "LOCKED_PERMANENT"
+        resulting_action = "LOCKED_HONEYPOT_PERMANENT" if honeypot_triggered else "LOCKED_DEVICE_PERMANENT"
         meta = _tier_meta(7, is_permanent=True, honeypot=honeypot_triggered)
         lock_response = {
             "locked": True,
+            "lock_scope": "DEVICE",
             "permanent": True,
             "strike": 2,
             "seconds_remaining": 0,
@@ -863,9 +1000,9 @@ def record_failed_attempt(
             "geo_isp": geo["isp"],
             "callback_submitted": bool(dev.callback_phone or dev.callback_email),
             "reason": (
-                "Automated intrusion activity was intercepted and permanently sealed."
+                "Automated intrusion activity from this device was intercepted and permanently sealed."
                 if honeypot_triggered
-                else "Access from this device and network has been permanently revoked due to repeated unauthorized attempts."
+                else "Access from this specific device has been permanently revoked due to repeated unauthorized attempts."
             ),
             **meta,
         }
@@ -875,10 +1012,11 @@ def record_failed_attempt(
         dev.locked_until = now + timedelta(hours=hours)
         if hours == 24:
             dev.lockout_strikes = 1
-        resulting_action = f"LOCKED_{hours}H"
+        resulting_action = f"LOCKED_DEVICE_{hours}H"
         meta = _tier_meta(new_ring_fails, is_permanent=False)
         lock_response = {
             "locked": True,
+            "lock_scope": "DEVICE",
             "permanent": False,
             "strike": 1 if hours == 24 else 0,
             "seconds_remaining": hours * 3600,
@@ -888,14 +1026,14 @@ def record_failed_attempt(
             "geo_location": geo["location_label"],
             "geo_isp": geo["isp"],
             "callback_submitted": bool(dev.callback_phone or dev.callback_email),
-            "reason": "Access from this device and network has been temporarily locked following repeated unsuccessful sign-in attempts.",
+            "reason": "Access from this specific device has been temporarily locked following repeated unsuccessful sign-in attempts.",
             **meta,
         }
     else:
         dev.failed_attempts = new_ring_fails
     dev.save()
 
-    # Sync escalated count & lock across sibling records sharing the same IP or Hardware Silicon Hash
+    # Sync escalated count & lock ONLY across sibling browsers sharing this exact physical Hardware Silicon
     sibling_ids = [r.id for r in existing_records if r.id != dev.id]
     if sibling_ids:
         DeviceLockout.objects.filter(id__in=sibling_ids).update(
@@ -908,97 +1046,74 @@ def record_failed_attempt(
             last_failed_attempt_at=now,
         )
 
-    # Ring 4: Update Real Policyholder Account (strictly non-admin policyholders)
+    # Layer 2: Policyholder Forensic Telemetry + Stranger-Only Shield (NEVER locks the innocent owner's account)
     if user and not (user.is_superuser or user.is_staff):
+        prev_failed_at = user.last_failed_attempt_at
         user.last_failed_device_hash = device_hash
         user.last_failed_ip = ip_address
         user.last_failed_attempt_at = now
+        update_fields = ["last_failed_device_hash", "last_failed_ip", "last_failed_attempt_at"]
 
-        user_post_24h = bool(user.lockout_strikes == 1 and user.login_locked_until and user.login_locked_until <= now)
-        user.failed_login_attempts += 1
+        shield_hours_triggered = 0
+        if not is_trusted_cookie:
+            # Auto-decay stale stranger counters after 24 hours of calm
+            if (
+                prev_failed_at
+                and (now - prev_failed_at) > timedelta(hours=24)
+                and not (user.stranger_shield_until and user.stranger_shield_until > now)
+            ):
+                user.stranger_failed_attempts = 1
+            else:
+                user.stranger_failed_attempts = int(user.stranger_failed_attempts or 0) + 1
+            update_fields.append("stranger_failed_attempts")
 
-        if honeypot_triggered or user.is_permanently_locked or user_post_24h or user.failed_login_attempts >= 7:
-            user.failed_login_attempts = max(user.failed_login_attempts, 7)
-            user.lockout_strikes = 2
-            user.is_permanently_locked = True
-            user.login_locked_until = None
-            user.lockout_reason = (
-                "Permanent security seal activated following repeated unauthorized sign-in attempts. "
-                "Your estate remains fully protected pending Master Key Holder clearance."
+            if user.stranger_failed_attempts >= STRANGER_SHIELD_THRESHOLD:
+                shield_hours_triggered = (
+                    STRANGER_SHIELD_EXTENDED_HOURS
+                    if user.stranger_failed_attempts >= (STRANGER_SHIELD_THRESHOLD + 3)
+                    else STRANGER_SHIELD_BASE_HOURS
+                )
+                user.stranger_shield_until = now + timedelta(hours=shield_hours_triggered)
+                update_fields.append("stranger_shield_until")
+                if resulting_action == "ATTEMPT_FAILED":
+                    resulting_action = f"STRANGER_SHIELD_{shield_hours_triggered}H"
+
+                if not lock_response:
+                    lock_response = {
+                        "locked": True,
+                        "lock_scope": "STRANGER_SHIELD",
+                        "permanent": False,
+                        "strike": 1,
+                        "seconds_remaining": shield_hours_triggered * 3600,
+                        "failed_attempts": user.stranger_failed_attempts,
+                        "email_sent": False,
+                        "incident_id": incident_id,
+                        "geo_location": geo["location_label"],
+                        "geo_isp": geo["isp"],
+                        "callback_submitted": bool(dev.callback_phone or dev.callback_email),
+                        "badge_label": "Stranger-Only Shield Active",
+                        "headline": "Unrecognized Device Blocked",
+                        "next_penalty_warning": "This vault is protected by Stranger-Only Shield following suspicious activity from unrecognized devices.",
+                        "cooldown_hours": shield_hours_triggered,
+                        "reason": (
+                            "Sign-in from unrecognized devices is temporarily restricted to protect this vault from "
+                            "coordinated probing. The rightful owner's trusted device remains unaffected."
+                        ),
+                    }
+
+        user.save(update_fields=update_fields)
+
+        if (lock_response and lock_response.get("locked")) or shield_hours_triggered:
+            email_ok = send_stranger_attempt_alert_email(
+                user=user,
+                ip_address=ip_address,
+                user_agent=user_agent,
+                stage_label=stage_label,
+                incident_id=incident_id,
+                geo_info=geo,
+                shield_hours=shield_hours_triggered,
             )
-            user.save(update_fields=[
-                "failed_login_attempts", "lockout_strikes", "login_locked_until",
-                "is_permanently_locked", "lockout_reason", "last_failed_device_hash",
-                "last_failed_ip", "last_failed_attempt_at"
-            ])
-            resulting_action = "LOCKED_HONEYPOT_PERMANENT" if honeypot_triggered else "LOCKED_PERMANENT"
-            email_ok = send_lockout_email_permanent(user, ip_address, user_agent, stage_label, incident_id, geo)
-            meta = _tier_meta(7, is_permanent=True, honeypot=honeypot_triggered)
-            lock_response = {
-                "locked": True,
-                "permanent": True,
-                "strike": 2,
-                "seconds_remaining": 0,
-                "failed_attempts": user.failed_login_attempts,
-                "email_sent": email_ok,
-                "incident_id": incident_id,
-                "geo_location": geo["location_label"],
-                "geo_isp": geo["isp"],
-                "callback_submitted": bool(dev.callback_phone or dev.callback_email),
-                "reason": user.lockout_reason,
-                **meta,
-            }
-        elif user.failed_login_attempts in COOLDOWN_LADDER_HOURS:
-            hours = COOLDOWN_LADDER_HOURS[user.failed_login_attempts]
-            user.login_locked_until = now + timedelta(hours=hours)
-            if hours == 24:
-                user.lockout_strikes = 1
-            user.lockout_reason = (
-                "Access to this ibox has been temporarily locked to protect your estate records following "
-                "unsuccessful sign-in activity."
-            )
-            user.save(update_fields=[
-                "failed_login_attempts", "lockout_strikes", "login_locked_until",
-                "lockout_reason", "last_failed_device_hash", "last_failed_ip", "last_failed_attempt_at"
-            ])
-            resulting_action = f"LOCKED_{hours}H"
-            email_ok = send_lockout_email_cooldown(
-                user, hours, user.failed_login_attempts, ip_address, user_agent, stage_label, incident_id, geo
-            )
-            meta = _tier_meta(user.failed_login_attempts, is_permanent=False)
-            lock_response = {
-                "locked": True,
-                "permanent": False,
-                "strike": 1 if hours == 24 else 0,
-                "seconds_remaining": hours * 3600,
-                "failed_attempts": user.failed_login_attempts,
-                "email_sent": email_ok,
-                "incident_id": incident_id,
-                "geo_location": geo["location_label"],
-                "geo_isp": geo["isp"],
-                "callback_submitted": bool(dev.callback_phone or dev.callback_email),
-                "reason": user.lockout_reason,
-                **meta,
-            }
-        else:
-            user.save(update_fields=[
-                "failed_login_attempts", "last_failed_device_hash",
-                "last_failed_ip", "last_failed_attempt_at"
-            ])
-            if lock_response and lock_response.get("locked"):
-                if lock_response.get("permanent"):
-                    email_ok = send_lockout_email_permanent(user, ip_address, user_agent, stage_label, incident_id, geo)
-                else:
-                    email_ok = send_lockout_email_cooldown(
-                        user,
-                        lock_response.get("cooldown_hours", 1),
-                        dev.failed_attempts,
-                        ip_address,
-                        user_agent,
-                        stage_label,
-                        incident_id,
-                        geo,
-                    )
+            if lock_response:
                 lock_response["email_sent"] = email_ok
 
     # Forensic Immutable Audit Log
@@ -1028,10 +1143,11 @@ def record_failed_attempt(
 
     return {
         "locked": False,
+        "lock_scope": "",
         "permanent": False,
         "strike": 0,
         "seconds_remaining": 0,
-        "failed_attempts": max(dev.failed_attempts, user.failed_login_attempts if user else 0),
+        "failed_attempts": dev.failed_attempts,
         "incident_id": incident_id,
         "reason": "",
     }
@@ -1048,7 +1164,7 @@ def record_lockout_callback(
     submitted_incident_id="",
 ):
     """
-    Strictly validates the user-entered Security Incident ID (IBOX-SEC-YYYY-XXXXXX), phone,
+    Strictly validates the user-entered Security Incident ID (IBOX-SEC-YYYY-XXXXXXXX), phone,
     and email submitted via the forced 'We Are Seeing You' modal, attaches them to the
     active DeviceLockout + LoginSecurityLog, and creates a tagged SECURITY_LOCKOUT inquiry.
     Returns: (ok: bool, incident_id: str, error_message: str)
@@ -1060,7 +1176,6 @@ def record_lockout_callback(
     records = _get_matching_device_records(
         device_hash=device_hash,
         hardware_hash=hardware_hash,
-        ip_address=ip_address,
     )
 
     primary = records[0] if records else None
@@ -1087,7 +1202,7 @@ def record_lockout_callback(
             return (
                 False,
                 "",
-                "Invalid Security Incident ID format. Enter the exact IBOX-SEC-YYYY-XXXXXX code shown at the top of this notice.",
+                "Invalid Security Incident ID format. Enter the exact IBOX-SEC-YYYY-XXXXXXXX code shown at the top of this notice.",
             )
         final_id = clean_submitted
 
@@ -1129,9 +1244,10 @@ def record_lockout_callback(
             },
         )
 
-    latest_log = LoginSecurityLog.objects.filter(
-        Q(incident_id=final_id) | Q(ip_address=ip_address)
-    ).order_by("-created_at").first()
+    log_q = Q(incident_id=final_id) | Q(device_hash=device_hash)
+    if hardware_hash:
+        log_q |= Q(hardware_hash=hardware_hash)
+    latest_log = LoginSecurityLog.objects.filter(log_q).order_by("-created_at").first()
     if latest_log:
         latest_log.incident_id = latest_log.incident_id or final_id
         latest_log.callback_phone = clean_phone
@@ -1161,8 +1277,9 @@ def record_lockout_callback(
 
 def record_successful_login(request, user, device_hash, ip_address, hardware_hash=None):
     """
-    Clears strikes/cooldowns to a fresh slate, stamps verified hardware/device profile,
-    and dispatches an Apple-style New Device Login Alert when an unseen physical machine unlocks a vault.
+    Stamps verified hardware/device profile, clears ONLY this device's non-permanent strikes
+    (never clearing unrelated attackers on the same Wi-Fi/CGNAT IP and never dropping an active
+    Stranger-Only Shield during an ongoing external attack), and sends a New Device Login Alert.
     """
     if not hardware_hash:
         hardware_hash = get_hardware_fingerprint_hash(request)
@@ -1173,6 +1290,7 @@ def record_successful_login(request, user, device_hash, ip_address, hardware_has
     )
     is_new_hardware = bool(
         is_returning_holder
+        and not is_trusted_device_for_user(request, user)
         and (
             (hardware_hash and user.last_known_hardware_hash and user.last_known_hardware_hash != hardware_hash)
             or (not user.last_known_hardware_hash and user.last_known_device_hash and user.last_known_device_hash != device_hash)
@@ -1184,7 +1302,6 @@ def record_successful_login(request, user, device_hash, ip_address, hardware_has
     user.login_locked_until = None
     user.is_permanently_locked = False
     user.lockout_reason = None
-    user.last_failed_attempt_at = None
     user.last_known_device_hash = device_hash
     if hardware_hash:
         user.last_known_hardware_hash = hardware_hash
@@ -1195,7 +1312,6 @@ def record_successful_login(request, user, device_hash, ip_address, hardware_has
         "login_locked_until",
         "is_permanently_locked",
         "lockout_reason",
-        "last_failed_attempt_at",
         "last_known_device_hash",
         "last_known_hardware_hash",
         "last_known_ip",
@@ -1204,8 +1320,6 @@ def record_successful_login(request, user, device_hash, ip_address, hardware_has
     q = Q(device_hash=device_hash)
     if hardware_hash:
         q |= Q(hardware_hash=hardware_hash)
-    if ip_address:
-        q |= Q(ip_address=ip_address)
     DeviceLockout.objects.filter(q, is_permanently_locked=False).update(
         failed_attempts=0,
         last_failed_attempt_at=None,
@@ -1221,11 +1335,11 @@ def record_successful_login(request, user, device_hash, ip_address, hardware_has
 
 def developer_release_account_lockout(target_user):
     """
-    Strictly Master Key Holder action: resets policyholder lockout counters to a fresh slate,
-    unblocks matching device/hardware/IP records, and sends restoration email.
+    Strictly Master Key Holder action: clears Stranger-Only Shield + any legacy lockout counters,
+    unblocks only this user's recorded device/hardware hashes (never wiping unrelated attackers on a shared IP),
+    and sends restoration email.
     """
     failed_dev_hash = target_user.last_failed_device_hash
-    failed_ip = target_user.last_failed_ip
     known_hw = target_user.last_known_hardware_hash
 
     target_user.failed_login_attempts = 0
@@ -1234,6 +1348,8 @@ def developer_release_account_lockout(target_user):
     target_user.is_permanently_locked = False
     target_user.lockout_reason = None
     target_user.last_failed_attempt_at = None
+    target_user.stranger_failed_attempts = 0
+    target_user.stranger_shield_until = None
     target_user.save(update_fields=[
         "failed_login_attempts",
         "lockout_strikes",
@@ -1241,6 +1357,8 @@ def developer_release_account_lockout(target_user):
         "is_permanently_locked",
         "lockout_reason",
         "last_failed_attempt_at",
+        "stranger_failed_attempts",
+        "stranger_shield_until",
     ])
 
     q = Q()
@@ -1248,8 +1366,6 @@ def developer_release_account_lockout(target_user):
         q |= Q(device_hash=failed_dev_hash)
     if known_hw:
         q |= Q(hardware_hash=known_hw)
-    if failed_ip:
-        q |= Q(ip_address=failed_ip)
     if q:
         DeviceLockout.objects.filter(q).update(
             failed_attempts=0,
