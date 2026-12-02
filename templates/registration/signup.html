@@ -636,8 +636,9 @@
           <div class="form-field-errors">{{ form.ghana_card_number.errors }}</div>
         </div>
         <div class="form-group">
-          <label class="form-label">Phone Number <span style="color: #DC2626;">*</span></label>
+          <label class="form-label" for="id_phone_number">Phone Number <span style="color: #DC2626;">*</span></label>
           {{ form.phone_number }}
+          <div id="phone-number-feedback" class="ghana-card-msg"></div>
           <div class="form-field-errors">{{ form.phone_number.errors }}</div>
         </div>
       </div>
@@ -930,6 +931,150 @@
       }
     });
 
+    // Live Ghana Phone Number Validator (Strictly starts with 0 or +233)
+    const phoneInput = document.getElementById('id_phone_number') || document.querySelector('input[name="phone_number"]');
+    const phoneFeedback = document.getElementById('phone-number-feedback');
+
+    function triggerPhoneShake() {
+      if (!phoneInput) return;
+      phoneInput.classList.remove('field-invalid');
+      void phoneInput.offsetWidth;
+      phoneInput.classList.add('field-invalid');
+    }
+
+    function validatePhoneNumber(isSubmitCheck) {
+      if (!phoneInput || !phoneFeedback) return true;
+
+      let raw = phoneInput.value.trim();
+      if (!raw) {
+        phoneInput.classList.remove('field-valid', 'field-invalid');
+        if (isSubmitCheck) {
+          triggerPhoneShake();
+          phoneFeedback.className = 'ghana-card-msg show-error';
+          phoneFeedback.textContent = '⚠️ Phone number is required and must start with 0 or +233.';
+          return false;
+        }
+        phoneFeedback.className = 'ghana-card-msg';
+        phoneFeedback.textContent = '';
+        return false;
+      }
+
+      if (/[^0-9+\s\-()]/.test(raw)) {
+        triggerPhoneShake();
+        phoneInput.classList.remove('field-valid');
+        phoneFeedback.className = 'ghana-card-msg show-error';
+        phoneFeedback.textContent = '⚠️ Invalid characters. Start with 0 or +233 and use digits only.';
+        return false;
+      }
+
+      const compact = raw.replace(/[\s\-()]/g, '');
+
+      // Reject immediately if first character is not 0 or + (blocks bare numbers like 508808...)
+      if (!compact.startsWith('0') && !compact.startsWith('+')) {
+        triggerPhoneShake();
+        phoneInput.classList.remove('field-valid');
+        phoneFeedback.className = 'ghana-card-msg show-error';
+        phoneFeedback.textContent = '⚠️ Phone number must start with 0 or +233 (e.g. 0244123456 or +233244123456).';
+        return false;
+      }
+
+      if (compact.startsWith('+')) {
+        if (!'+233'.startsWith(compact) && !compact.startsWith('+233')) {
+          triggerPhoneShake();
+          phoneInput.classList.remove('field-valid');
+          phoneFeedback.className = 'ghana-card-msg show-error';
+          phoneFeedback.textContent = '⚠️ Only Ghana numbers starting with +233 or 0 are accepted.';
+          return false;
+        }
+        if (compact.startsWith('+2330')) {
+          triggerPhoneShake();
+          phoneInput.classList.remove('field-valid');
+          phoneFeedback.className = 'ghana-card-msg show-error';
+          phoneFeedback.textContent = '⚠️ Remove the 0 after +233 (use +233244123456 or 0244123456).';
+          return false;
+        }
+        if (compact.length >= 5 && !/^\+233[235]/.test(compact)) {
+          triggerPhoneShake();
+          phoneInput.classList.remove('field-valid');
+          phoneFeedback.className = 'ghana-card-msg show-error';
+          phoneFeedback.textContent = '⚠️ Enter a valid Ghana prefix after +233 (e.g. +23324..., +23350...).';
+          return false;
+        }
+        if (/^\+233[235]\d{8}$/.test(compact)) {
+          const suffix = compact.slice(-9);
+          if (/^(\d)\1{8}$/.test(suffix)) {
+            triggerPhoneShake();
+            phoneInput.classList.remove('field-valid');
+            phoneFeedback.className = 'ghana-card-msg show-error';
+            phoneFeedback.textContent = '⚠️ Please enter a genuine active Ghana phone number.';
+            return false;
+          }
+          phoneInput.classList.remove('field-invalid');
+          phoneInput.classList.add('field-valid');
+          phoneFeedback.className = 'ghana-card-msg show-valid';
+          phoneFeedback.textContent = '✓ Valid Ghana phone number (+233) verified.';
+          return true;
+        }
+        if (compact.length > 13) {
+          triggerPhoneShake();
+          phoneInput.classList.remove('field-valid');
+          phoneFeedback.className = 'ghana-card-msg show-error';
+          phoneFeedback.textContent = '⚠️ Too many digits. +233 must be followed by exactly 9 digits.';
+          return false;
+        }
+        phoneInput.classList.remove('field-valid');
+        if (isSubmitCheck) triggerPhoneShake();
+        phoneFeedback.className = 'ghana-card-msg show-error';
+        phoneFeedback.textContent = compact.length < 4
+          ? '⚠️ Continue typing +233 followed by 9 digits (e.g. +233244123456).'
+          : `⚠️ Enter ${13 - compact.length} more digit(s) (+233XXXXXXXXX).`;
+        return false;
+      }
+
+      // Local 0-prefix Ghana number validation
+      if (compact.length >= 2 && !/^0[235]/.test(compact)) {
+        triggerPhoneShake();
+        phoneInput.classList.remove('field-valid');
+        phoneFeedback.className = 'ghana-card-msg show-error';
+        phoneFeedback.textContent = '⚠️ Enter a valid Ghana prefix (02x, 03x, or 05x).';
+        return false;
+      }
+      if (/^0[235]\d{8}$/.test(compact)) {
+        const suffix = compact.slice(-9);
+        if (/^(\d)\1{8}$/.test(suffix)) {
+          triggerPhoneShake();
+          phoneInput.classList.remove('field-valid');
+          phoneFeedback.className = 'ghana-card-msg show-error';
+          phoneFeedback.textContent = '⚠️ Please enter a genuine active Ghana phone number.';
+          return false;
+        }
+        phoneInput.classList.remove('field-invalid');
+        phoneInput.classList.add('field-valid');
+        phoneFeedback.className = 'ghana-card-msg show-valid';
+        phoneFeedback.textContent = '✓ Valid Ghana phone number verified.';
+        return true;
+      }
+      if (compact.length > 10) {
+        triggerPhoneShake();
+        phoneInput.classList.remove('field-valid');
+        phoneFeedback.className = 'ghana-card-msg show-error';
+        phoneFeedback.textContent = '⚠️ Too many digits. Local Ghana numbers must be exactly 10 digits (0XXXXXXXXX).';
+        return false;
+      }
+      phoneInput.classList.remove('field-valid');
+      if (isSubmitCheck) triggerPhoneShake();
+      phoneFeedback.className = 'ghana-card-msg show-error';
+      phoneFeedback.textContent = `⚠️ Enter ${10 - compact.length} more digit(s) (e.g. 0244123456).`;
+      return false;
+    }
+
+    if (phoneInput) {
+      phoneInput.addEventListener('input', function () { validatePhoneNumber(false); });
+      phoneInput.addEventListener('blur', function () {
+        if (phoneInput.value.trim()) validatePhoneNumber(false);
+      });
+    }
+
     // Form submission barrier & Verification Dispatcher
     const masterForm = document.getElementById('signup-master-form');
     const triggerBtn = document.getElementById('btn-signup-trigger');
@@ -979,6 +1124,12 @@
           feedback.className = 'ghana-card-msg show-error';
           feedback.textContent = '⚠️ Registration blocked: Exactly 10 numeric digits required (GHA-XXXXXXXXX-X).';
           cardInput.focus();
+          return;
+        }
+
+        // 2B. Strictly validate Ghana phone prefix (must start with 0 or +233)
+        if (!validatePhoneNumber(true)) {
+          if (phoneInput) phoneInput.focus();
           return;
         }
 

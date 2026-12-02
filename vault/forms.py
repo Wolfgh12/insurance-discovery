@@ -55,7 +55,12 @@ class SignUpForm(UserCreationForm):
             'username': forms.TextInput(attrs={'class': 'auth-input', 'placeholder': 'Choose username'}),
             'first_name': forms.TextInput(attrs={'class': 'auth-input', 'placeholder': 'First Name'}),
             'last_name': forms.TextInput(attrs={'class': 'auth-input', 'placeholder': 'Last Name'}),
-            'phone_number': forms.TextInput(attrs={'class': 'auth-input', 'placeholder': '024 XXX XXXX'}),
+            'phone_number': forms.TextInput(attrs={
+                'class': 'auth-input',
+                'placeholder': '0244123456 or +233244123456',
+                'inputmode': 'tel',
+                'autocomplete': 'tel',
+            }),
             'ghana_card_number': forms.TextInput(attrs={'class': 'auth-input', 'placeholder': 'GHA-XXXXXXXXX-X'}),
             'permanent_address': forms.Textarea(attrs={'class': 'auth-input', 'rows': 2, 'placeholder': 'Digital GPS / Permanent Address'}),
         }
@@ -195,34 +200,37 @@ class SignUpForm(UserCreationForm):
         return normalized
 
     def clean_phone_number(self):
-        phone = self.cleaned_data.get('phone_number', '').strip()
+        phone = (self.cleaned_data.get('phone_number') or '').strip()
+        if not phone:
+            raise forms.ValidationError('A valid Ghana phone number starting with 0 or +233 is required.')
+
         if not re.match(r'^[\d\s\+\-\(\)]+$', phone):
-            raise forms.ValidationError('Phone number contains invalid characters. Use digits and optional + prefix only.')
+            raise forms.ValidationError('Phone number contains invalid characters. Start with 0 or +233 and use digits only.')
 
-        cleaned_digits = re.sub(r'\D', '', phone)
-        if not cleaned_digits:
-            raise forms.ValidationError('A valid mobile phone number is required.')
+        # Strip formatting spaces, dashes, and parentheses while preserving a leading '+'
+        compact = re.sub(r'[\s\-\(\)]', '', phone)
 
-        is_ghana_local = bool(re.match(r'^0[235]\d{8}$', cleaned_digits))
-        is_ghana_intl = bool(re.match(r'^233[235]\d{8}$', cleaned_digits))
-        is_valid_intl = bool(
-            phone.startswith('+')
-            and 10 <= len(cleaned_digits) <= 15
-            and not cleaned_digits.startswith('0')
-        )
-        # Reject mathematically impossible US/Canada +1 numbers with area codes starting in 0 or 1 (e.g. +1-026-...)
-        if is_valid_intl and cleaned_digits.startswith('1'):
-            if len(cleaned_digits) != 11 or cleaned_digits[1] in ('0', '1') or cleaned_digits[4] in ('0', '1'):
-                is_valid_intl = False
-
-        if not (is_ghana_local or is_ghana_intl or is_valid_intl):
+        if compact.startswith('+2330'):
             raise forms.ValidationError(
-                'Please enter a valid Ghana mobile number (e.g. 0244123456 or +233244123456) or a valid international number.'
+                'Do not include a leading 0 after +233. Enter +233 followed by 9 digits (e.g. +233244123456) or local format (e.g. 0244123456).'
             )
 
-        clean_suffix = cleaned_digits[-9:]
+        if not (compact.startswith('+233') or compact.startswith('0')):
+            raise forms.ValidationError(
+                'Phone number must strictly start with +233 or 0 (e.g. 0244123456 or +233244123456). Numbers without 0 or +233 are not accepted.'
+            )
+
+        is_ghana_local = bool(re.match(r'^0[235]\d{8}$', compact))
+        is_ghana_intl = bool(re.match(r'^\+233[235]\d{8}$', compact))
+
+        if not (is_ghana_local or is_ghana_intl):
+            raise forms.ValidationError(
+                'Invalid Ghana phone number. Must be 10 digits starting with 0 (e.g. 0244123456 / 0508808123) or +233 followed by 9 digits (e.g. +233244123456).'
+            )
+
+        clean_suffix = compact[-9:]
         if len(set(clean_suffix)) == 1:
-            raise forms.ValidationError('Please enter a genuine active phone number.')
+            raise forms.ValidationError('Please enter a genuine active Ghana phone number.')
 
         claimed_policyholder_q = (
             Q(policies__policy_status__in=['CLAIM_IN_PROGRESS', 'SETTLED'])
@@ -232,7 +240,7 @@ class SignUpForm(UserCreationForm):
         if CustomUser.objects.filter(phone_number__endswith=clean_suffix).exclude(claimed_policyholder_q).exists():
             raise forms.ValidationError('This phone number is already registered to an active vault. Please provide a different number.')
 
-        return phone
+        return compact
 
     def clean(self):
         cleaned_data = super().clean()
