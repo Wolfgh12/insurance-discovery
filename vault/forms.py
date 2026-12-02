@@ -15,6 +15,7 @@ from .models import (
     SecurityQuestion,
     UserSecurityAnswer,
 )
+from .security_engine import is_disposable_or_bot_email
 
 
 class SignUpForm(UserCreationForm):
@@ -155,6 +156,11 @@ class SignUpForm(UserCreationForm):
         email = self.cleaned_data.get('email')
         if email:
             email = email.strip().lower()
+            is_blocked_domain, _ = is_disposable_or_bot_email(email)
+            if is_blocked_domain:
+                raise forms.ValidationError(
+                    'Disposable, temporary, or automated test email domains are not permitted. Please use your personal email address.'
+                )
             claimed_policyholder_q = (
                 Q(policies__policy_status__in=['CLAIM_IN_PROGRESS', 'SETTLED'])
                 | Q(policies__unlock_grants__is_active=True)
@@ -167,11 +173,18 @@ class SignUpForm(UserCreationForm):
 
     def clean_ghana_card_number(self):
         card = (self.cleaned_data.get('ghana_card_number') or '').strip().upper()
-        digits = re.sub(r'\D', '', card)
-        if len(digits) != 10:
-            raise forms.ValidationError('Please enter a valid 10-digit Ghana Card ID (GHA-XXXXXXXXX-X).')
+        compact_input = re.sub(r'\s+', '', card)
+        match = re.match(r'^GHA-?(\d{9})-?(\d)$', compact_input)
+        if not match:
+            raise forms.ValidationError(
+                'Invalid Ghana Card ID. Must strictly follow the official format GHA-XXXXXXXXX-X (prefix GHA followed by 10 numeric digits).'
+            )
 
-        normalized = f'GHA-{digits[:9]}-{digits[9]}'
+        digits = f'{match.group(1)}{match.group(2)}'
+        if len(set(digits)) == 1:
+            raise forms.ValidationError('Please enter your authentic Ghana Card ID — repeated placeholder digits are not accepted.')
+
+        normalized = f'GHA-{match.group(1)}-{match.group(2)}'
         compact = f'GHA{digits}'
         if CustomUser.objects.filter(
             Q(ghana_card_number__iexact=normalized)
@@ -183,15 +196,34 @@ class SignUpForm(UserCreationForm):
 
     def clean_phone_number(self):
         phone = self.cleaned_data.get('phone_number', '').strip()
-        cleaned_digits = re.sub(r'\D', '', phone)
+        if not re.match(r'^[\d\s\+\-\(\)]+$', phone):
+            raise forms.ValidationError('Phone number contains invalid characters. Use digits and optional + prefix only.')
 
+        cleaned_digits = re.sub(r'\D', '', phone)
         if not cleaned_digits:
             raise forms.ValidationError('A valid mobile phone number is required.')
 
-        if len(cleaned_digits) < 9 or len(cleaned_digits) > 13:
-            raise forms.ValidationError('Please enter a valid mobile number (e.g. 0244123456 or +233244123456).')
+        is_ghana_local = bool(re.match(r'^0[235]\d{8}$', cleaned_digits))
+        is_ghana_intl = bool(re.match(r'^233[235]\d{8}$', cleaned_digits))
+        is_valid_intl = bool(
+            phone.startswith('+')
+            and 10 <= len(cleaned_digits) <= 15
+            and not cleaned_digits.startswith('0')
+        )
+        # Reject mathematically impossible US/Canada +1 numbers with area codes starting in 0 or 1 (e.g. +1-026-...)
+        if is_valid_intl and cleaned_digits.startswith('1'):
+            if len(cleaned_digits) != 11 or cleaned_digits[1] in ('0', '1') or cleaned_digits[4] in ('0', '1'):
+                is_valid_intl = False
+
+        if not (is_ghana_local or is_ghana_intl or is_valid_intl):
+            raise forms.ValidationError(
+                'Please enter a valid Ghana mobile number (e.g. 0244123456 or +233244123456) or a valid international number.'
+            )
 
         clean_suffix = cleaned_digits[-9:]
+        if len(set(clean_suffix)) == 1:
+            raise forms.ValidationError('Please enter a genuine active phone number.')
+
         claimed_policyholder_q = (
             Q(policies__policy_status__in=['CLAIM_IN_PROGRESS', 'SETTLED'])
             | Q(policies__unlock_grants__is_active=True)

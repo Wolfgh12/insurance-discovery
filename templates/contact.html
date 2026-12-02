@@ -1,4 +1,4 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 {% load static %}
 
 {% block title %}Contact Support & Operations Desk | InheritanceBox{% endblock %}
@@ -204,6 +204,28 @@
     align-items: center;
     gap: 8px;
   }
+  .alert-banner-error {
+    background: #FEF2F2;
+    border: 1.5px solid #FCA5A5;
+    color: #991B1B;
+    padding: 0.85rem 1.25rem;
+    border-radius: 12px;
+    margin-bottom: 1.75rem;
+    font-size: 0.88rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .bot-trap-field {
+    position: absolute !important;
+    left: -9999px !important;
+    top: -9999px !important;
+    width: 1px !important;
+    height: 1px !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
 </style>
 {% endblock %}
 
@@ -220,8 +242,8 @@
 
   {% if messages %}
     {% for message in messages %}
-      <div class="alert-banner">
-        <span>✓</span> {{ message }}
+      <div class="{% if 'error' in message.tags %}alert-banner-error{% else %}alert-banner{% endif %}">
+        <span>{% if 'error' in message.tags %}⚠️{% else %}✓{% endif %}</span> {{ message }}
       </div>
     {% endfor %}
   {% endif %}
@@ -280,6 +302,14 @@
 
       <form method="POST" action="{% url 'vault:contact' %}">
         {% csrf_token %}
+      <input type="hidden" name="form_render_token" value="{{ form_render_token }}">
+      <input type="hidden" name="device_fingerprint" class="device-fp-input" value="">
+      <input type="hidden" name="hardware_fingerprint" class="hardware-fp-input" value="">
+      <input type="hidden" name="client_timezone" class="client-tz-input" value="">
+      <div class="bot-trap-field" aria-hidden="true">
+        <label for="id_company_website_url">Company Website</label>
+        <input type="text" id="id_company_website_url" name="company_website_url" tabindex="-1" autocomplete="off" value="">
+      </div>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem;">
           <div class="form-group">
             <label class="form-label">Full Legal Name *</label>
@@ -322,4 +352,55 @@
   </div>
 
 </div>
-{% endblock %} 
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  // Silent Device & Hardware Silicon Fingerprint Binding (Public Form Bot Trap)
+  (function () {
+    function getOsFamily() {
+      const ua = (navigator.userAgent || '').toLowerCase();
+      if (ua.includes('windows')) return 'windows';
+      if (ua.includes('android')) return 'android';
+      if (ua.includes('iphone') || ua.includes('ipad') || ua.includes('ipod')) return 'ios';
+      if (ua.includes('mac os') || ua.includes('macintosh')) return 'macos';
+      if (ua.includes('linux')) return 'linux';
+      return 'other';
+    }
+    function normalizeGpu(raw) {
+      if (!raw) return 'unknown-gpu';
+      let s = raw.toLowerCase()
+        .replace(/angle\s*\(/g, ' ').replace(/direct3d\d*/g, ' ').replace(/d3d\d*/g, ' ')
+        .replace(/vs_\d+_\d+/g, ' ').replace(/ps_\d+_\d+/g, ' ').replace(/0x[0-9a-f]+/g, ' ')
+        .replace(/\(tm\)|\(r\)|\(c\)/g, ' ')
+        .replace(/opengl|metal|vulkan|mesa|compat|profile|graphics|adapter|inc\.|corp\.|corporation/g, ' ')
+        .replace(/[^a-z0-9]+/g, ' ').trim();
+      const tokens = [];
+      s.split(/\s+/).forEach(t => { if (t && !tokens.includes(t)) tokens.push(t); });
+      return tokens.join(' ') || 'unknown-gpu';
+    }
+    function getRawGpu() {
+      try {
+        const c = document.createElement('canvas');
+        const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+        if (gl) {
+          const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+          if (dbg) return gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '';
+        }
+      } catch (e) {}
+      return '';
+    }
+    const rawGpu = getRawGpu();
+    const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+    const screenGeom = screen.width + 'x' + screen.height;
+    const dfp = [navigator.platform || '', navigator.hardwareConcurrency || '', navigator.deviceMemory || '', screenGeom + 'x' + screen.colorDepth, tz, navigator.language || '', rawGpu].join('|');
+    const hfp = [getOsFamily(), navigator.hardwareConcurrency || '', screenGeom, tz, normalizeGpu(rawGpu)].join('|');
+    document.querySelectorAll('.device-fp-input').forEach(el => { el.value = dfp; });
+    document.querySelectorAll('.hardware-fp-input').forEach(el => { el.value = hfp; });
+    document.querySelectorAll('.client-tz-input').forEach(el => { el.value = tz; });
+    document.cookie = 'ibox_dfp=' + encodeURIComponent(dfp) + '; path=/; max-age=31536000; SameSite=Lax';
+    document.cookie = 'ibox_hfp=' + encodeURIComponent(hfp) + '; path=/; max-age=31536000; SameSite=Lax';
+    document.cookie = 'ibox_tz=' + encodeURIComponent(tz) + '; path=/; max-age=31536000; SameSite=Lax';
+  })();
+</script>
+{% endblock %}

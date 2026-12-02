@@ -71,16 +71,20 @@ from .security_engine import (
     check_vpn_or_proxy,
     developer_release_account_lockout,
     evaluate_lockout_state,
+    generate_form_render_token,
     get_client_timezone,
     get_device_fingerprint_hash,
     get_hardware_fingerprint_hash,
     get_real_client_ip,
+    is_disposable_or_bot_email,
     is_honeypot_triggered,
+    is_known_botnet_email,
     is_master_key_holder,
     record_failed_attempt,
     record_lockout_callback,
     record_successful_login,
     resolve_login_identifier,
+    validate_form_render_token,
 )
 
 PAYSTACK_SECRET_KEY = getattr(settings, 'PAYSTACK_SECRET_KEY', None)
@@ -1311,6 +1315,11 @@ def signup_view(request):
         SecurityQuestion.seed_default_questions()
     tiered_pool = SecurityQuestion.get_tiered_pool()
 
+    client_ip = get_real_client_ip(request)
+    device_hash = get_device_fingerprint_hash(request)
+    hardware_hash = get_hardware_fingerprint_hash(request)
+    client_tz = get_client_timezone(request)
+
     signup_errors = []
     preserved_sec_keys = {}
     is_vpn, vpn_msg = check_vpn_or_proxy(request)
@@ -1323,6 +1332,7 @@ def signup_view(request):
             'form': form,
             'signup_errors': signup_errors,
             'vpn_blocked': True,
+            'form_render_token': generate_form_render_token('signup'),
             'preserved_sec_keys': preserved_sec_keys,
             'platform_config': platform_config,
             'tiered_pool': tiered_pool,
@@ -1331,6 +1341,48 @@ def signup_view(request):
         })
 
     if request.method == 'POST':
+        submitted_email = (request.POST.get('email') or '').strip().lower()
+        submitted_username = (request.POST.get('username') or '').strip()
+
+        # 1. Invisible Honeypot or Known Form-Spam Botnet Domain (e.g. formtests.info) -> Instant Permanent Device Seal
+        if is_honeypot_triggered(request) or is_known_botnet_email(submitted_email):
+            record_failed_attempt(
+                request=request,
+                user=None,
+                identifier_entered=submitted_email or submitted_username or 'SIGNUP_BOT',
+                failure_stage='HONEYPOT' if is_honeypot_triggered(request) else 'BOT_DOMAIN',
+                device_hash=device_hash,
+                ip_address=client_ip,
+                hardware_hash=hardware_hash,
+                portal_source='SIGNUP',
+                client_timezone=client_tz,
+                honeypot_triggered=True,
+            )
+            return redirect('vault:login')
+
+        # 2. Server-Signed Render Timestamp Check (Catches raw script POSTs & sub-second bursts)
+        timer_ok, timer_status = validate_form_render_token(
+            request, 'signup', min_human_seconds=1.5, bot_ban_seconds=0.8
+        )
+        if not timer_ok:
+            if timer_status == 'bot_trap':
+                record_failed_attempt(
+                    request=request,
+                    user=None,
+                    identifier_entered=submitted_email or submitted_username or 'SIGNUP_BOT_TIMER',
+                    failure_stage='BOT_TIMER',
+                    device_hash=device_hash,
+                    ip_address=client_ip,
+                    hardware_hash=hardware_hash,
+                    portal_source='SIGNUP',
+                    client_timezone=client_tz,
+                    honeypot_triggered=True,
+                )
+                return redirect('vault:login')
+            signup_errors.append(
+                "This registration form session expired or was submitted too quickly. Please review your details and submit again."
+            )
+
         for t in range(1, 5):
             for s in range(1, 6):
                 q_val = (request.POST.get(f'question_TIER_{t}_{s}') or '').strip()
@@ -1339,7 +1391,7 @@ def signup_view(request):
                     preserved_sec_keys[f'TIER_{t}_{s}'] = {'q': q_val, 'a': a_val}
 
         form = SignUpForm(request.POST)
-        if form.is_valid():
+        if not signup_errors and form.is_valid():
             with transaction.atomic():
                 user = form.save(commit=False)
                 user.user_type = 'POLICYHOLDER'
@@ -3503,13 +3555,65 @@ def delete_audit_log_view(request, log_id):
 def contact_view(request):
     """
     Public Contact and Support Desk for policyholders, claimants, and underwriters.
+    Protected by VPN screening, invisible bot honeypot, signed render timer, and disposable domain filtering.
     """
+    client_ip = get_real_client_ip(request)
+    device_hash = get_device_fingerprint_hash(request)
+    hardware_hash = get_hardware_fingerprint_hash(request)
+    client_tz = get_client_timezone(request)
+
     if request.method == 'POST':
+        is_vpn, vpn_msg = check_vpn_or_proxy(request)
+        if is_vpn:
+            messages.error(request, vpn_msg)
+            return redirect('vault:contact')
+
         full_name = request.POST.get('full_name', '').strip()
-        email = request.POST.get('email', '').strip()
+        email = request.POST.get('email', '').strip().lower()
         phone = request.POST.get('phone', '').strip()
         category = request.POST.get('category', 'GENERAL').strip()
         message = request.POST.get('message', '').strip()
+
+        if is_honeypot_triggered(request) or is_known_botnet_email(email):
+            record_failed_attempt(
+                request=request,
+                user=None,
+                identifier_entered=email or full_name or 'CONTACT_BOT',
+                failure_stage='HONEYPOT' if is_honeypot_triggered(request) else 'BOT_DOMAIN',
+                device_hash=device_hash,
+                ip_address=client_ip,
+                hardware_hash=hardware_hash,
+                portal_source='CONTACT',
+                client_timezone=client_tz,
+                honeypot_triggered=True,
+            )
+            return redirect('vault:login')
+
+        timer_ok, timer_status = validate_form_render_token(
+            request, 'contact', min_human_seconds=1.5, bot_ban_seconds=0.8
+        )
+        if not timer_ok:
+            if timer_status == 'bot_trap':
+                record_failed_attempt(
+                    request=request,
+                    user=None,
+                    identifier_entered=email or full_name or 'CONTACT_BOT_TIMER',
+                    failure_stage='BOT_TIMER',
+                    device_hash=device_hash,
+                    ip_address=client_ip,
+                    hardware_hash=hardware_hash,
+                    portal_source='CONTACT',
+                    client_timezone=client_tz,
+                    honeypot_triggered=True,
+                )
+                return redirect('vault:login')
+            messages.error(request, "Form session expired or submitted too quickly. Please review your message and submit again.")
+            return redirect('vault:contact')
+
+        is_blocked_domain, _ = is_disposable_or_bot_email(email)
+        if is_blocked_domain:
+            messages.error(request, "Disposable or temporary email addresses are not accepted. Please use your active email address.")
+            return redirect('vault:contact')
 
         if full_name and email and message:
             inquiry = ContactInquiry.objects.create(
@@ -3553,7 +3657,7 @@ def contact_view(request):
         else:
             messages.error(request, "Please fill out all required fields before submitting.")
 
-    return render(request, 'contact.html')
+    return render(request, 'contact.html', {'form_render_token': generate_form_render_token('contact')})
 
 
 def terms_view(request):

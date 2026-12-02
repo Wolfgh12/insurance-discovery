@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from datetime import timedelta
 from urllib.parse import unquote
 
@@ -42,6 +43,57 @@ TRUSTED_DEVICE_MAX_AGE = 90 * 86400  # 90 days
 STRANGER_SHIELD_THRESHOLD = 5        # Unrecognized stranger failures before Stranger-Only Shield activates
 STRANGER_SHIELD_BASE_HOURS = 6
 STRANGER_SHIELD_EXTENDED_HOURS = 24
+
+# Public Form Anti-Bot Shield Constants (Signup & Contact)
+FORM_TIMER_SALT = "ibox-form-render-timer-v1"
+KNOWN_BOTNET_DOMAINS = {
+    "formtests.info",
+    "formtest.info",
+    "testform.info",
+}
+DISPOSABLE_EMAIL_DOMAINS = KNOWN_BOTNET_DOMAINS | {
+    "mailinator.com",
+    "guerrillamail.com",
+    "guerrillamailblock.com",
+    "sharklasers.com",
+    "grr.la",
+    "pokemail.net",
+    "10minutemail.com",
+    "10minutemail.net",
+    "tempmail.com",
+    "temp-mail.org",
+    "temp-mail.io",
+    "tempmailo.com",
+    "mailtemp.net",
+    "yopmail.com",
+    "yopmail.fr",
+    "yopmail.net",
+    "trashmail.com",
+    "trashmail.de",
+    "throwawaymail.com",
+    "dispostable.com",
+    "getnada.com",
+    "maildrop.cc",
+    "fakeinbox.com",
+    "mailnesia.com",
+    "mintemail.com",
+    "mohmal.com",
+    "emailondeck.com",
+    "burnermail.io",
+    "spamgourmet.com",
+    "spam4.me",
+    "mytrashmail.com",
+    "getairmail.com",
+    "tempr.email",
+    "discard.email",
+    "mailcatch.com",
+    "crazymailing.com",
+    "dropmail.me",
+    "inboxkitten.com",
+    "tempinbox.com",
+    "moakt.com",
+    "harakirimail.com",
+}
 
 
 def get_master_key_holder_username():
@@ -198,6 +250,71 @@ def get_client_timezone(request):
 def is_honeypot_triggered(request):
     """Returns True if an automated bot filled the invisible trap field."""
     return bool((request.POST.get("company_website_url") or "").strip())
+
+
+def _extract_email_domain(email):
+    cleaned = (email or "").strip().lower()
+    if "@" not in cleaned:
+        return ""
+    return cleaned.rsplit("@", 1)[-1].strip()
+
+
+def is_known_botnet_email(email):
+    """Returns True if the email belongs to a confirmed form-spam botnet domain (e.g. formtests.info)."""
+    domain = _extract_email_domain(email)
+    if not domain:
+        return False
+    return any(domain == bad or domain.endswith(f".{bad}") for bad in KNOWN_BOTNET_DOMAINS)
+
+
+def is_disposable_or_bot_email(email):
+    """Returns (is_blocked: bool, domain: str) for burner, temporary, or botnet email domains."""
+    domain = _extract_email_domain(email)
+    if not domain:
+        return False, ""
+    blocked = any(domain == bad or domain.endswith(f".{bad}") for bad in DISPOSABLE_EMAIL_DOMAINS)
+    return blocked, domain
+
+
+def generate_form_render_token(form_name):
+    """Issues an HMAC-signed timestamp proving when a human browser loaded a public form."""
+    payload = {"f": str(form_name), "t": round(time.time(), 2)}
+    return signing.dumps(payload, salt=FORM_TIMER_SALT)
+
+
+def validate_form_render_token(request, form_name, min_human_seconds=1.5, bot_ban_seconds=0.8, max_seconds=21600):
+    """
+    Validates the signed render timestamp on public POST forms.
+    Returns (ok: bool, status: str) where status is:
+      - 'ok': human-paced valid form submission
+      - 'bot_trap': missing/tampered token or sub-second (<0.8s) automated burst -> permanent device ban
+      - 'too_fast': quick retry (0.8s..1.5s) -> polite validation prompt (zero false bans)
+      - 'expired': form tab sat open >6 hours -> polite refresh prompt
+    """
+    raw_token = (request.POST.get("form_render_token") or "").strip()
+    if not raw_token:
+        return False, "bot_trap"
+    try:
+        data = signing.loads(raw_token, salt=FORM_TIMER_SALT, max_age=max_seconds)
+    except signing.SignatureExpired:
+        return False, "expired"
+    except Exception:
+        return False, "bot_trap"
+
+    if not isinstance(data, dict) or data.get("f") != str(form_name):
+        return False, "bot_trap"
+
+    try:
+        rendered_at = float(data.get("t", 0))
+    except (TypeError, ValueError):
+        return False, "bot_trap"
+
+    elapsed = time.time() - rendered_at
+    if elapsed < bot_ban_seconds:
+        return False, "bot_trap"
+    if elapsed < min_human_seconds:
+        return False, "too_fast"
+    return True, "ok"
 
 
 def _is_private_or_local_ip(ip_str):
@@ -592,36 +709,6 @@ def send_new_device_login_alert(user, ip_address, geo_info, user_agent):
         f"- Device: {(user_agent or 'Unknown')[:140]}\n\n"
         f"If this was you, no action is needed. If you do not recognize this sign-in, immediately reset your "
         f"password and contact our Security Desk at https://inheritancebox.com/contact/ .\n\n"
-        f"InheritanceBox National Security & Compliance Desk"
-    )
-    return _send_security_email(user, subject, body)
-
-
-def send_stranger_attempt_alert_email(user, ip_address, user_agent, stage_label, incident_id="", geo_info=None, shield_hours=0):
-    """Alerts an innocent policyholder that an unrecognized device was blocked while their own trusted device stays unlocked."""
-    now_str = timezone.now().strftime("%Y-%m-%d %H:%M GMT")
-    loc = (geo_info or {}).get("location_label") or "Traced Network"
-    isp = (geo_info or {}).get("isp") or "Unknown Provider"
-    shield_note = (
-        f"Our Stranger-Only Shield has also blocked all unrecognized devices from targeting your account for "
-        f"{_hour_label(shield_hours).lower()}. Your own trusted device remains 100% unlocked and unaffected."
-        if shield_hours
-        else "We immediately blocked that specific device. Your own trusted device remains 100% unlocked and unaffected."
-    )
-    subject = f"InheritanceBox Security Notice | Unrecognized Device Blocked ({incident_id or 'ACTIVE'})"
-    body = (
-        f"Hello {user.first_name or user.username},\n\n"
-        f"An unrecognized device failed sign-in verification ({stage_label}) on your InheritanceBox ibox.\n\n"
-        f"{shield_note}\n\n"
-        f"Sealed Forensic Summary:\n"
-        f"- Incident ID: {incident_id or 'SEALED'}\n"
-        f"- Time: {now_str}\n"
-        f"- Traced Location: {loc}\n"
-        f"- Network / ISP: {isp}\n"
-        f"- IP Address: {ip_address}\n"
-        f"- Browser/Device: {(user_agent or 'Unknown')[:140]}\n\n"
-        f"No action is required if you recognize this as a mistyped attempt. If this was not you, your estate "
-        f"remains fully protected and you can continue signing in normally from your trusted device.\n\n"
         f"InheritanceBox National Security & Compliance Desk"
     )
     return _send_security_email(user, subject, body)
