@@ -1,0 +1,1529 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}InheritanceBox | Platform Overview & Statutory Notice{% endblock %}
+
+{% block extra_css %}
+<style>
+  .overview-top-nav {
+    max-width: 1180px;
+    margin: 0 auto 1.25rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .btn-back-home {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #0284c7;
+    text-decoration: none;
+    font-size: 0.84rem;
+    font-weight: 800;
+    padding: 7px 14px;
+    border-radius: 10px;
+    background: #f0f9ff;
+    border: 1.5px solid #bae6fd;
+    transition: all 0.2s ease;
+  }
+
+  .btn-back-home:hover {
+    background: #e0f2fe;
+    border-color: #38bdf8;
+    color: #0369a1;
+    transform: translateX(-2px);
+  }
+
+  /* ----------------------------------------------------
+     Unmissable Public Disclaimer: No Monetary Payouts
+  ---------------------------------------------------- */
+  .public-notice-strip {
+    max-width: 1180px;
+    margin: 0 auto 2.5rem;
+    background: #0B192C;
+    border: 2px solid #F59E0B;
+    border-radius: 18px;
+    padding: 1.5rem 1.75rem;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 25px rgba(245, 158, 11, 0.2);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .public-notice-strip::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 6px;
+    height: 100%;
+    background: #F59E0B;
+  }
+
+  .public-notice-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(245, 158, 11, 0.18);
+    border: 1px solid #F59E0B;
+    color: #FCD34D;
+    font-size: 0.72rem;
+    font-weight: 900;
+    padding: 4px 12px;
+    border-radius: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    margin-bottom: 0.65rem;
+  }
+
+  .public-notice-title {
+    font-size: clamp(1.05rem, 2.5vw, 1.25rem);
+    font-weight: 900;
+    color: #ffffff;
+    margin: 0 0 0.5rem;
+    letter-spacing: -0.3px;
+  }
+
+  .public-notice-title span {
+    color: #F87171;
+    text-decoration: underline;
+    text-decoration-color: #EF4444;
+  }
+
+  .public-notice-desc {
+    font-size: 0.88rem;
+    color: #CBD5E1;
+    line-height: 1.65;
+    margin: 0;
+  }
+
+  .public-notice-desc strong {
+    color: #FDE68A;
+  }
+
+  /* ----------------------------------------------------
+     Standard Section Titles
+  ---------------------------------------------------- */
+  .section-tagline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(6, 182, 212, 0.12);
+    border: 1px solid rgba(6, 182, 212, 0.35);
+    color: #0284c7;
+    font-size: 0.75rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 0.85rem;
+  }
+
+  .section-headline {
+    font-size: clamp(1.5rem, 3.5vw, 2.15rem);
+    font-weight: 900;
+    color: #0a192f;
+    text-align: center;
+    letter-spacing: -0.6px;
+    line-height: 1.25;
+    margin: 0 0 0.75rem;
+  }
+
+  .section-description {
+    font-size: 0.92rem;
+    color: #64748b;
+    text-align: center;
+    max-width: 600px;
+    margin: 0 auto 1.75rem;
+    line-height: 1.6;
+  }
+
+  /* ----------------------------------------------------
+     Requirement Modules Grid
+  ---------------------------------------------------- */
+  .requirements-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1.25rem;
+    margin-bottom: 1.25rem;
+  }
+
+  .req-card {
+    background: #ffffff;
+    border: 1px solid rgba(2, 132, 199, 0.15);
+    border-radius: 16px;
+    padding: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  .req-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 10px 25px rgba(10, 25, 47, 0.08);
+  }
+
+  .req-icon-box {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    background: var(--accent-light-cyan);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+    margin-bottom: 1.2rem;
+  }
+
+  .req-title {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--primary-deep-navy);
+    margin-bottom: 0.5rem;
+  }
+
+  .req-body {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    line-height: 1.55;
+    margin-bottom: 1.2rem;
+  }
+
+  .req-bullets {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--text-dark);
+  }
+
+  .req-bullets li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-weight: 500;
+  }
+
+  .req-bullets li::before {
+    content: "✓";
+    color: var(--secondary-sea-blue);
+    font-weight: 900;
+  }
+
+  /* ----------------------------------------------------
+     Modular Deck & Connected 4-Step Lifecycle
+  ---------------------------------------------------- */
+  .vault-demo-container {
+    background: #ffffff;
+    border: 2px solid var(--accent-light-cyan);
+    border-radius: 22px;
+    padding: 1.5rem;
+    margin-bottom: 2rem;
+    box-shadow: 0 12px 30px rgba(2, 132, 199, 0.06);
+  }
+
+  .modular-deck-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+  }
+
+  @media (max-width: 860px) {
+    .modular-deck-grid {
+      grid-template-columns: 1fr;
+    }
+    .deck-flank-box {
+      display: none !important;
+    }
+  }
+
+  .claims-lifecycle-section {
+    position: relative;
+    padding: 1.25rem 0.25rem 0.5rem;
+    max-width: 1140px;
+    margin: 0 auto;
+  }
+
+  .lifecycle-header {
+    text-align: center;
+    max-width: 680px;
+    margin: 0 auto 2rem;
+  }
+
+  .lifecycle-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1.5rem;
+    position: relative;
+  }
+
+  .lifecycle-card {
+    background: #ffffff;
+    border: 1.5px solid rgba(6, 182, 212, 0.2);
+    border-radius: 20px;
+    padding: 1.6rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    box-shadow: 0 8px 24px rgba(10, 25, 47, 0.04);
+    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .lifecycle-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, #06b6d4, #0284c7);
+    opacity: 0;
+    border-radius: 20px 20px 0 0;
+    transition: opacity 0.25s ease;
+  }
+
+  .lifecycle-card:hover {
+    transform: translateY(-5px);
+    border-color: rgba(6, 182, 212, 0.55);
+    box-shadow: 0 16px 36px rgba(6, 182, 212, 0.14);
+  }
+
+  .lifecycle-card:hover::before {
+    opacity: 1;
+  }
+
+  .lifecycle-connector {
+    position: absolute;
+    right: -1.25rem;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    background: #ffffff;
+    border: 1.5px solid rgba(6, 182, 212, 0.45);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #0284c7;
+    font-size: 0.85rem;
+    font-weight: 900;
+    box-shadow: 0 4px 12px rgba(6, 182, 212, 0.22);
+    z-index: 5;
+    pointer-events: none;
+    transition: all 0.25s ease;
+  }
+
+  .lifecycle-card:hover .lifecycle-connector {
+    background: #0284c7;
+    color: #ffffff;
+    border-color: #0284c7;
+    transform: translateY(-50%) scale(1.1);
+    box-shadow: 0 6px 16px rgba(2, 132, 199, 0.4);
+  }
+
+  .lifecycle-badge-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1.15rem;
+  }
+
+  .lifecycle-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.72rem;
+    font-weight: 900;
+    letter-spacing: 0.8px;
+    color: #0284c7;
+    background: #f0f9ff;
+    border: 1px solid #bae6fd;
+    padding: 4px 10px;
+    border-radius: 8px;
+  }
+
+  .lifecycle-icon {
+    font-size: 1.25rem;
+    filter: drop-shadow(0 2px 6px rgba(6, 182, 212, 0.3));
+  }
+
+  .lifecycle-title {
+    font-size: 1.02rem;
+    font-weight: 800;
+    color: #0a192f;
+    letter-spacing: -0.3px;
+    line-height: 1.35;
+    margin: 0 0 0.6rem;
+  }
+
+  .lifecycle-body {
+    font-size: 0.83rem;
+    color: #64748b;
+    line-height: 1.55;
+    margin: 0;
+  }
+
+  @media (max-width: 992px) {
+    .lifecycle-grid {
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1.75rem 1.5rem;
+    }
+    .lifecycle-card:nth-child(2) .lifecycle-connector {
+      display: none;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .lifecycle-grid {
+      grid-template-columns: 1fr;
+      gap: 1.5rem;
+    }
+    .lifecycle-connector {
+      right: auto;
+      left: 50%;
+      top: auto;
+      bottom: -1.25rem;
+      transform: translateX(-50%) rotate(90deg);
+    }
+    .lifecycle-card:hover .lifecycle-connector {
+      transform: translateX(-50%) rotate(90deg) scale(1.1);
+    }
+    .lifecycle-card:nth-child(2) .lifecycle-connector {
+      display: flex;
+    }
+    .lifecycle-card {
+      padding: 1.4rem 1.15rem;
+    }
+  }
+
+  /* ----------------------------------------------------
+     Governance Spotlight & Security Depository
+  ---------------------------------------------------- */
+  .admin-spotlight {
+    background: var(--gradient-oceanic);
+    border-radius: 20px;
+    padding: clamp(1.75rem, 4vw, 2.5rem);
+    color: #ffffff;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 2rem;
+    margin-bottom: 1.5rem;
+    border: 1px solid rgba(6, 182, 212, 0.2);
+  }
+
+  .spotlight-col h3 {
+    font-size: 1.2rem;
+    color: var(--accent-cyan);
+    margin-bottom: 0.75rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .spotlight-col p {
+    font-size: 0.85rem;
+    color: var(--accent-light-cyan);
+    line-height: 1.55;
+  }
+
+  .security-governance-box {
+    background: #ffffff;
+    border: 1px solid var(--accent-light-cyan);
+    border-radius: 18px;
+    padding: 2rem;
+    margin-bottom: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2rem;
+  }
+
+  @media (max-width: 768px) {
+    .security-governance-box {
+      grid-template-columns: 1fr;
+      gap: 1.5rem;
+    }
+  }
+
+  .sec-item {
+    display: flex;
+    gap: 14px;
+  }
+
+  .sec-icon {
+    font-size: 1.8rem;
+    color: var(--secondary-sea-blue);
+    flex-shrink: 0;
+  }
+
+  .sec-head {
+    font-size: 1rem;
+    font-weight: 800;
+    color: var(--primary-deep-navy);
+    margin-bottom: 0.35rem;
+  }
+
+  .sec-desc {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    line-height: 1.5;
+  }
+
+  /* ----------------------------------------------------
+     God Mode Master Command Accordions
+  ---------------------------------------------------- */
+  .godmode-deck {
+    max-width: 1180px;
+    margin: 0 auto 3.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+  }
+
+  .godmode-deck-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding: 0 0.25rem 0.25rem;
+  }
+
+  .godmode-deck-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .godmode-deck-pill {
+    background: rgba(6, 182, 212, 0.14);
+    border: 1px solid rgba(6, 182, 212, 0.45);
+    color: #0284c7;
+    font-size: 0.72rem;
+    font-weight: 900;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    padding: 5px 12px;
+    border-radius: 999px;
+  }
+
+  .godmode-deck-hint {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #475569;
+  }
+
+  .btn-godmode-all {
+    background: #0A192F;
+    color: #38BDF8;
+    border: 1.5px solid rgba(6, 182, 212, 0.55);
+    border-radius: 10px;
+    padding: 0.55rem 1.05rem;
+    font-size: 0.78rem;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.2s ease;
+    box-shadow: 0 4px 12px rgba(10, 25, 47, 0.18);
+  }
+
+  .btn-godmode-all:hover {
+    background: #0284c7;
+    color: #ffffff;
+    border-color: #38BDF8;
+    transform: translateY(-1px);
+  }
+
+  .godmode-item {
+    border-radius: 22px;
+    background: #ffffff;
+    border: 1.5px solid rgba(6, 182, 212, 0.3);
+    box-shadow: 0 10px 28px rgba(10, 25, 47, 0.08);
+    overflow: hidden;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease;
+  }
+
+  .godmode-item.is-open {
+    border-color: #06B6D4;
+    box-shadow: 0 18px 42px rgba(10, 25, 47, 0.15), 0 0 26px rgba(6, 182, 212, 0.2);
+  }
+
+  .godmode-trigger {
+    width: 100%;
+    border: none;
+    background: linear-gradient(135deg, #071426 0%, #0D2542 62%, #0A3353 100%);
+    color: #ffffff;
+    padding: 1.25rem 1.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    position: relative;
+    transition: background 0.25s ease;
+  }
+
+  .godmode-trigger::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 5px;
+    background: linear-gradient(180deg, #38BDF8 0%, #06B6D4 100%);
+    opacity: 0.7;
+    transition: opacity 0.25s ease, width 0.25s ease;
+  }
+
+  .godmode-trigger:hover::before,
+  .godmode-item.is-open .godmode-trigger::before {
+    opacity: 1;
+    width: 6px;
+  }
+
+  .godmode-trigger:hover {
+    background: linear-gradient(135deg, #0A1B33 0%, #103156 62%, #0C4068 100%);
+  }
+
+  .godmode-trigger-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .godmode-icon-box {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    background: rgba(6, 182, 212, 0.16);
+    border: 1.5px solid rgba(56, 189, 248, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.45rem;
+    flex-shrink: 0;
+    box-shadow: 0 0 18px rgba(6, 182, 212, 0.22);
+  }
+
+  .godmode-title-wrap {
+    min-width: 0;
+  }
+
+  .godmode-kicker {
+    font-size: 0.68rem;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.9px;
+    color: #38BDF8;
+    margin-bottom: 2px;
+  }
+
+  .godmode-title {
+    font-size: clamp(1.02rem, 2.5vw, 1.24rem);
+    font-weight: 900;
+    color: #ffffff;
+    letter-spacing: -0.3px;
+    line-height: 1.25;
+  }
+
+  .godmode-sub {
+    font-size: 0.79rem;
+    color: #94A3B8;
+    margin-top: 3px;
+    line-height: 1.4;
+  }
+
+  .godmode-trigger-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .godmode-count-badge {
+    background: rgba(6, 182, 212, 0.16);
+    border: 1px solid rgba(56, 189, 248, 0.5);
+    color: #BAE6FD;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 5px 11px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .godmode-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(6, 182, 212, 0.22);
+    border: 1.5px solid #38BDF8;
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+    box-shadow: 0 0 14px rgba(6, 182, 212, 0.28);
+    transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.2s ease;
+    flex-shrink: 0;
+  }
+
+  .godmode-trigger:hover .godmode-chevron {
+    background: linear-gradient(135deg, #0284c7 0%, #06b6d4 100%);
+    border-color: #7DD3FC;
+    box-shadow: 0 0 18px rgba(6, 182, 212, 0.55);
+    transform: translateY(-1px);
+  }
+
+  .godmode-chevron .gm-chevron-svg {
+    display: block;
+    flex-shrink: 0;
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .godmode-chevron .gm-label-open {
+    display: none;
+  }
+
+  .godmode-item.is-open .godmode-chevron {
+    background: #06B6D4;
+    color: #071426;
+    border-color: #7DD3FC;
+    box-shadow: 0 0 18px rgba(6, 182, 212, 0.65);
+  }
+
+  .godmode-item.is-open .godmode-chevron .gm-label-closed {
+    display: none;
+  }
+
+  .godmode-item.is-open .godmode-chevron .gm-label-open {
+    display: inline;
+  }
+
+  .godmode-item.is-open .godmode-chevron .gm-chevron-svg {
+    transform: rotate(180deg);
+  }
+
+  .godmode-panel-wrap {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+    background: linear-gradient(180deg, #F8FAFC 0%, #FFFFFF 100%);
+  }
+
+  .godmode-item.is-open .godmode-panel-wrap {
+    grid-template-rows: 1fr;
+  }
+
+  .godmode-panel-inner {
+    overflow: hidden;
+  }
+
+  .godmode-panel-content {
+    padding: 1.75rem 1.5rem 2rem;
+    border-top: 1px solid rgba(6, 182, 212, 0.22);
+  }
+
+  /* Nested Interactive FAQ Dropdowns inside Drawer 04 */
+  .faq-container {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    margin-bottom: 0;
+  }
+
+  .faq-accordion-item {
+    background: #ffffff;
+    border: 1.5px solid var(--accent-light-cyan);
+    border-radius: 14px;
+    overflow: hidden;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  .faq-accordion-item.is-open {
+    border-color: #0284c7;
+    box-shadow: 0 8px 20px rgba(2, 132, 199, 0.1);
+  }
+
+  .faq-accordion-btn {
+    width: 100%;
+    border: none;
+    background: #ffffff;
+    padding: 1.1rem 1.35rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    font-size: 0.94rem;
+    font-weight: 800;
+    color: var(--primary-deep-navy);
+    transition: background 0.18s ease;
+  }
+
+  .faq-accordion-btn:hover {
+    background: #F0F9FF;
+  }
+
+  .faq-accordion-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: #E0F2FE;
+    color: #0284c7;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    font-weight: 900;
+    flex-shrink: 0;
+    transition: transform 0.25s ease, background 0.2s ease, color 0.2s ease;
+  }
+
+  .faq-accordion-item.is-open .faq-accordion-icon {
+    transform: rotate(45deg);
+    background: #0284c7;
+    color: #ffffff;
+  }
+
+  .faq-accordion-panel {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.26s ease;
+  }
+
+  .faq-accordion-item.is-open .faq-accordion-panel {
+    grid-template-rows: 1fr;
+  }
+
+  .faq-accordion-panel-inner {
+    overflow: hidden;
+  }
+
+  .faq-accordion-answer {
+    padding: 0.85rem 1.35rem 1.2rem;
+    font-size: 0.86rem;
+    color: var(--text-muted);
+    line-height: 1.62;
+    border-top: 1px dashed #E2E8F0;
+  }
+
+  @media (max-width: 640px) {
+    .godmode-trigger {
+      padding: 1.05rem 1rem;
+      gap: 0.65rem;
+    }
+    .godmode-icon-box {
+      width: 42px;
+      height: 42px;
+      font-size: 1.25rem;
+    }
+    .godmode-count-badge {
+      display: none;
+    }
+    .godmode-chevron {
+      padding: 6px 10px;
+      font-size: 0.72rem;
+      gap: 5px;
+    }
+    .godmode-panel-content {
+      padding: 1.2rem 0.9rem 1.4rem;
+    }
+    .faq-accordion-btn {
+      padding: 0.95rem 1rem;
+      font-size: 0.88rem;
+    }
+    .faq-accordion-answer {
+      padding: 0.75rem 1rem 1rem;
+    }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="overview-top-nav">
+  <a href="{% url 'vault:home' %}" class="btn-back-home">← Back to Home</a>
+</div>
+
+<!-- Unmissable Public Clearinghouse Disclaimer Banner -->
+<div class="public-notice-strip">
+  <div class="public-notice-badge">
+    📢 STATUTORY PUBLIC NOTICE • PLEASE READ CAREFULLY
+  </div>
+  <h2 class="public-notice-title">
+    InheritanceBox Is An Information Clearinghouse — <span>We Do Not Disburse Money, Cash, Or Payouts.</span>
+  </h2>
+  <p class="public-notice-desc">
+    Notice to the general public, policyholders, and claimants: <strong>InheritanceBox does not hold money, underwrite policies, or pay out financial claims under any circumstances.</strong> We are strictly an encrypted digital registry and information disbursement platform. Our sole function is to archive records and disburse verified information—such as policy numbers, account references, asset documentation, and institutional contacts—to authenticated next-of-kin. <strong>Claimants are solely responsible for taking this verified information directly to the respective insurance companies, banks, or probate courts to pursue and claim whatever benefits they are legally entitled to receive.</strong>
+  </p>
+</div>
+
+<!-- ====================================================
+     God Mode Master Command Accordions
+==================================================== -->
+<div class="godmode-deck" id="godmode-command-deck">
+  <div class="godmode-deck-bar">
+    <div class="godmode-deck-heading">
+      <span class="godmode-deck-pill">⚡ Explore InheritanceBox</span>
+      <span class="godmode-deck-hint">Tap any section below to open or close</span>
+    </div>
+    <button type="button" id="btn-godmode-toggle-all" class="btn-godmode-all no-loader" data-state="collapsed">
+      <span>⊞ Expand All Sections</span>
+    </button>
+  </div>
+
+  <!-- MASTER ACCORDION 01: Everything You Care About In One Place -->
+  <div class="godmode-item" id="drawer-everything">
+    <button type="button" class="godmode-trigger no-loader" aria-expanded="false" aria-controls="panel-everything">
+      <div class="godmode-trigger-left">
+        <div class="godmode-icon-box">📦</div>
+        <div class="godmode-title-wrap">
+          <div class="godmode-kicker">01 • Built For Every Family</div>
+          <div class="godmode-title">Everything You Care About In One Place</div>
+          <div class="godmode-sub">Personal details, next-of-kin, insurance policies, memories, family tree, banks &amp; T-Bills</div>
+        </div>
+      </div>
+      <div class="godmode-trigger-right">
+        <span class="godmode-count-badge">8 Modules</span>
+        <span class="godmode-chevron" aria-hidden="true">
+          <span class="gm-label-closed">Click to Read</span>
+          <span class="gm-label-open">Close</span>
+          <svg class="gm-chevron-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </span>
+      </div>
+    </button>
+    <div class="godmode-panel-wrap" id="panel-everything">
+      <div class="godmode-panel-inner">
+        <div class="godmode-panel-content">
+          <div style="text-align: center; max-width: 680px; margin: 0 auto 2rem; display: flex; flex-direction: column; align-items: center;">
+            <span class="section-tagline">Built For Every Family</span>
+            <h2 class="section-headline">Everything You Care About In One Place</h2>
+            <p class="section-description" style="margin-bottom: 0;">
+              Keep your records organized yourself, so your loved ones will never struggle to find what belongs to them.
+            </p>
+          </div>
+
+          <div class="requirements-grid">
+            <div class="req-card">
+              <div>
+                <div class="req-icon-box">👤</div>
+                <h3 class="req-title">Your Personal Details</h3>
+                <p class="req-body">Easily keep your official name, contact phone numbers, home address, and Ghana Card details up to date anytime.</p>
+              </div>
+              <ul class="req-bullets">
+                <li>Your current residential address</li>
+                <li>Main phone number and backup lines</li>
+                <li>Verified Ghana Card identification</li>
+              </ul>
+            </div>
+
+            <div class="req-card">
+              <div>
+                <div class="req-icon-box">🚨</div>
+                <h3 class="req-title">Next-of-Kin &amp; Family Contacts</h3>
+                <p class="req-body">Name the trusted family members who should be contacted immediately during an emergency or to receive your benefits.</p>
+              </div>
+              <ul class="req-bullets">
+                <li>Direct phone numbers of close family</li>
+                <li>Clear relationships (spouse, child, sibling)</li>
+                <li>Quick reach-out when family needs help</li>
+              </ul>
+            </div>
+
+            <div class="req-card">
+              <div>
+                <div class="req-icon-box">📑</div>
+                <h3 class="req-title">All Your Insurance Policies</h3>
+                <p class="req-body">Keep all your life, health, vehicle, and property insurance policy numbers together in one simple list.</p>
+              </div>
+              <ul class="req-bullets">
+                <li>Policies from different insurance firms</li>
+                <li>Policy numbers and cover details</li>
+                <li>Clear reminders so your cover stays active</li>
+              </ul>
+            </div>
+
+            <div class="req-card">
+              <div>
+                <div class="req-icon-box">💎</div>
+                <h3 class="req-title">Family Memories &amp; Stories</h3>
+                <p class="req-body">Save your favorite life stories, photographs, and family traditions so your children and grandchildren know your story.</p>
+              </div>
+              <ul class="req-bullets">
+                <li>Important life events and childhood stories</li>
+                <li>Precious family pictures safely kept</li>
+                <li>A lasting personal gift for future generations</li>
+              </ul>
+            </div>
+
+            <div class="req-card">
+              <div>
+                <div class="req-icon-box">🌳</div>
+                <h3 class="req-title">Your Family Tree</h3>
+                <p class="req-body">Write down your parents, grandparents, spouse, brothers, sisters, and children so your true family line is clear.</p>
+              </div>
+              <ul class="req-bullets">
+                <li>Generations mapped in simple order</li>
+                <li>Hometown and family roots recorded</li>
+                <li>Clear proof of who your real relatives are</li>
+              </ul>
+            </div>
+
+            <div class="req-card">
+              <div>
+                <div class="req-icon-box">🏛️</div>
+                <h3 class="req-title">Insurance Company Network</h3>
+                <p class="req-body">Connected with licensed insurers in Ghana so your family knows exactly which company to visit to claim benefits.</p>
+              </div>
+              <ul class="req-bullets">
+                <li>Knows exactly which insurer holds your policy</li>
+                <li>Direct claims office numbers and emails</li>
+                <li>No money or policy ever gets forgotten</li>
+              </ul>
+            </div>
+          </div>
+
+          <div style="display: flex; justify-content: center; flex-wrap: wrap; gap: 1.25rem; margin-bottom: 0.25rem;">
+            <div class="req-card" style="flex: 1 1 280px; max-width: 356px; width: 100%; box-sizing: border-box;">
+              <div>
+                <div class="req-icon-box">🏦</div>
+                <h3 class="req-title">Bank Accounts &amp; Savings</h3>
+                <p class="req-body">Note down the banks where you hold savings, current accounts, or fixed deposits so money is never abandoned.</p>
+              </div>
+              <ul class="req-bullets">
+                <li>Bank names, branch locations, and account numbers</li>
+                <li>Savings and fixed deposit accounts listed</li>
+                <li>Clear guidance for family to claim funds</li>
+              </ul>
+            </div>
+
+            <div class="req-card" style="flex: 1 1 280px; max-width: 356px; width: 100%; box-sizing: border-box;">
+              <div>
+                <div class="req-icon-box">📈</div>
+                <h3 class="req-title">Investments &amp; Treasury Bills</h3>
+                <p class="req-body">Keep track of Government Treasury Bills, mutual funds, company shares, and private pensions in one record.</p>
+              </div>
+              <ul class="req-bullets">
+                <li>Treasury Bills and when they mature</li>
+                <li>Investment firms and brokers managing your funds</li>
+                <li>Company shares and voluntary pension savings</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MASTER ACCORDION 02: Your Modular ibox & How Disbursement Operates -->
+  <div class="godmode-item" id="drawer-modular-protocol">
+    <button type="button" class="godmode-trigger no-loader" aria-expanded="false" aria-controls="panel-modular-protocol">
+      <div class="godmode-trigger-left">
+        <div class="godmode-icon-box">🗂️</div>
+        <div class="godmode-title-wrap">
+          <div class="godmode-kicker">02 • Modular ibox &amp; Disbursement Protocol</div>
+          <div class="godmode-title">Your Modular ibox &amp; How It Works</div>
+          <div class="godmode-sub">Explore the 7 encrypted ibox folders and the 4-step verified claim disbursement workflow</div>
+        </div>
+      </div>
+      <div class="godmode-trigger-right">
+        <span class="godmode-count-badge">7 Folders • 4 Steps</span>
+        <span class="godmode-chevron" aria-hidden="true">
+          <span class="gm-label-closed">Click to Read</span>
+          <span class="gm-label-open">Close</span>
+          <svg class="gm-chevron-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </span>
+      </div>
+    </button>
+    <div class="godmode-panel-wrap" id="panel-modular-protocol">
+      <div class="godmode-panel-inner">
+        <div class="godmode-panel-content">
+          <div class="vault-demo-container">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--accent-ice-blue); padding-bottom: 1.1rem; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 1rem;">
+              <div style="display: flex; align-items: center; gap: 12px;">
+                <div style="width: 48px; height: 48px; border-radius: 14px; background: var(--gradient-oceanic); display: flex; align-items: center; justify-content: center; font-size: 1.45rem; box-shadow: 0 6px 15px rgba(10, 25, 47, 0.2);">
+                  🗂️
+                </div>
+                <div>
+                  <div style="font-size: 1.12rem; font-weight: 900; color: var(--primary-deep-navy); letter-spacing: -0.3px;">Your Modular ibox</div>
+                  <div style="font-size: 0.83rem; color: var(--secondary-sea-blue); font-weight: 600;">7 core folders keeping family policies, heritage, property, and estate continuity in one place</div>
+                </div>
+              </div>
+              <span style="background: #ECFDF5; color: #059669; border: 1px solid #A7F3D0; font-weight: 800; font-size: 0.76rem; padding: 6px 14px; border-radius: 50px; display: inline-flex; align-items: center; gap: 6px;">
+                <span style="width: 8px; height: 8px; border-radius: 50%; background: #10B981; display: inline-block;"></span>
+                256-Bit ibox
+              </span>
+            </div>
+
+            <div class="modular-deck-grid">
+              <div style="background: {% if platform_config.module_policies_enabled %}#F0F9FF; border: 1.5px solid #0284C7;{% else %}#F8FAFC; border: 1.5px dashed #CBD5E1; opacity: 0.88;{% endif %} border-radius: 16px; padding: 1.25rem; text-align: left; position: relative;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                  <span style="font-size: 1.75rem;">📑</span>
+                  {% if platform_config.module_policies_enabled %}
+                    <span style="background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">● Active Module</span>
+                  {% else %}
+                    <span style="background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">Coming Soon</span>
+                  {% endif %}
+                </div>
+                <div style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: {% if platform_config.module_policies_enabled %}#0284C7{% else %}#64748B{% endif %}; letter-spacing: 0.6px;">Folder 01</div>
+                <div style="font-size: 1.05rem; font-weight: 900; color: var(--primary-deep-navy); margin: 0.2rem 0;">Insurance Policies</div>
+                <div style="font-size: 0.8rem; color: #475569; line-height: 1.45;">Encrypted policy cataloging, underwriter mapping, and verified claim information disbursement.</div>
+              </div>
+
+              <div style="background: {% if platform_config.module_memories_enabled %}#F0F9FF; border: 1.5px solid #0284C7;{% else %}#F8FAFC; border: 1.5px dashed #CBD5E1; opacity: 0.88;{% endif %} border-radius: 16px; padding: 1.25rem; text-align: left;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                  <span style="font-size: 1.75rem;">💎</span>
+                  {% if platform_config.module_memories_enabled %}
+                    <span style="background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">● Active Module</span>
+                  {% else %}
+                    <span style="background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">Coming Soon</span>
+                  {% endif %}
+                </div>
+                <div style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: {% if platform_config.module_memories_enabled %}#0284C7{% else %}#64748B{% endif %}; letter-spacing: 0.6px;">Folder 02</div>
+                <div style="font-size: 1.05rem; font-weight: 900; color: var(--primary-deep-navy); margin: 0.2rem 0;">Memory Lane &amp; Keepsakes</div>
+                <div style="font-size: 0.8rem; color: #64748B; line-height: 1.45;">Digital time capsule preserving childhood stories, memorable events, and heirloom photos.</div>
+              </div>
+
+              <div style="background: {% if platform_config.module_family_tree_enabled %}#F0F9FF; border: 1.5px solid #0284C7;{% else %}#F8FAFC; border: 1.5px dashed #CBD5E1; opacity: 0.88;{% endif %} border-radius: 16px; padding: 1.25rem; text-align: left;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                  <span style="font-size: 1.75rem;">🌳</span>
+                  {% if platform_config.module_family_tree_enabled %}
+                    <span style="background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">● Active Module</span>
+                  {% else %}
+                    <span style="background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">Coming Soon</span>
+                  {% endif %}
+                </div>
+                <div style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: {% if platform_config.module_family_tree_enabled %}#0284C7{% else %}#64748B{% endif %}; letter-spacing: 0.6px;">Folder 03</div>
+                <div style="font-size: 1.05rem; font-weight: 900; color: var(--primary-deep-navy); margin: 0.2rem 0;">Family Tree &amp; Lineage</div>
+                <div style="font-size: 0.8rem; color: #64748B; line-height: 1.45;">Connected generational tree mapping elders, siblings, niblings, spouses, and children for verified estate continuity.</div>
+              </div>
+
+              <div style="background: {% if platform_config.module_banks_enabled %}#F0F9FF; border: 1.5px solid #0284C7;{% else %}#F8FAFC; border: 1.5px dashed #CBD5E1; opacity: 0.88;{% endif %} border-radius: 16px; padding: 1.25rem; text-align: left;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                  <span style="font-size: 1.75rem;">🏦</span>
+                  {% if platform_config.module_banks_enabled %}
+                    <span style="background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">● Active Module</span>
+                  {% else %}
+                    <span style="background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">Coming Soon</span>
+                  {% endif %}
+                </div>
+                <div style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: {% if platform_config.module_banks_enabled %}#0284C7{% else %}#64748B{% endif %}; letter-spacing: 0.6px;">Folder 04</div>
+                <div style="font-size: 1.05rem; font-weight: 900; color: var(--primary-deep-navy); margin: 0.2rem 0;">Bank Accounts &amp; Fixed Deposits</div>
+                <div style="font-size: 0.8rem; color: #64748B; line-height: 1.45;">Commercial bank depository cataloging savings accounts, fixed deposits, and call certificates.</div>
+              </div>
+
+              <div style="background: {% if platform_config.module_investments_enabled %}#F0F9FF; border: 1.5px solid #0284C7;{% else %}#F8FAFC; border: 1.5px dashed #CBD5E1; opacity: 0.88;{% endif %} border-radius: 16px; padding: 1.25rem; text-align: left;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                  <span style="font-size: 1.75rem;">📈</span>
+                  {% if platform_config.module_investments_enabled %}
+                    <span style="background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">● Active Module</span>
+                  {% else %}
+                    <span style="background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">Coming Soon</span>
+                  {% endif %}
+                </div>
+                <div style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: {% if platform_config.module_investments_enabled %}#0284C7{% else %}#64748B{% endif %}; letter-spacing: 0.6px;">Folder 05</div>
+                <div style="font-size: 1.05rem; font-weight: 900; color: var(--primary-deep-navy); margin: 0.2rem 0;">Investments &amp; T-Bills</div>
+                <div style="font-size: 0.8rem; color: #64748B; line-height: 1.45;">Securities ledger tracking GoG Treasury Bills, mutual funds, listed shares, pensions, and other securities in one record.</div>
+              </div>
+
+              <div style="background: {% if platform_config.module_wills_enabled %}#F0F9FF; border: 1.5px solid #0284C7;{% else %}#F8FAFC; border: 1.5px dashed #CBD5E1; opacity: 0.88;{% endif %} border-radius: 16px; padding: 1.25rem; text-align: left;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                  <span style="font-size: 1.75rem;">📜</span>
+                  {% if platform_config.module_wills_enabled %}
+                    <span style="background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">● Active Module</span>
+                  {% else %}
+                    <span style="background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">Coming Soon</span>
+                  {% endif %}
+                </div>
+                <div style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: {% if platform_config.module_wills_enabled %}#0284C7{% else %}#64748B{% endif %}; letter-spacing: 0.6px;">Folder 06</div>
+                <div style="font-size: 1.05rem; font-weight: 900; color: var(--primary-deep-navy); margin: 0.2rem 0;">Wills &amp; Deeds</div>
+                <div style="font-size: 0.8rem; color: #64748B; line-height: 1.45;">Encrypted digital depository for wills, testaments, and post-probate directives.</div>
+              </div>
+
+              <div class="deck-flank-box" style="background: linear-gradient(135deg, rgba(6, 182, 212, 0.05) 0%, rgba(2, 132, 199, 0.09) 100%); border: 1.5px solid rgba(6, 182, 212, 0.35); border-radius: 16px; padding: 1.25rem; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; box-shadow: inset 0 0 20px rgba(6, 182, 212, 0.04);">
+                <div style="width: 44px; height: 44px; border-radius: 12px; background: rgba(6, 182, 212, 0.15); border: 1px solid #06B6D4; display: flex; align-items: center; justify-content: center; font-size: 1.35rem; margin-bottom: 0.5rem;">🔒</div>
+                <div style="font-size: 0.7rem; font-weight: 900; letter-spacing: 0.8px; text-transform: uppercase; color: #0284C7; margin-bottom: 2px;">AES-256 Storage</div>
+                <div style="font-size: 0.78rem; color: #64748B; line-height: 1.35;">Multi-tier cryptographic encryption guarding estate documents at rest.</div>
+              </div>
+
+              <div style="background: {% if platform_config.module_assets_enabled %}#F0F9FF; border: 1.5px solid #0284C7;{% else %}#F8FAFC; border: 1.5px dashed #CBD5E1; opacity: 0.88;{% endif %} border-radius: 16px; padding: 1.25rem; text-align: left;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                  <span style="font-size: 1.75rem;">🏛️</span>
+                  {% if platform_config.module_assets_enabled %}
+                    <span style="background: #DCFCE7; color: #15803D; border: 1px solid #86EFAC; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">● Active Module</span>
+                  {% else %}
+                    <span style="background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; font-size: 0.65rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;">Coming Soon</span>
+                  {% endif %}
+                </div>
+                <div style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; color: {% if platform_config.module_assets_enabled %}#0284C7{% else %}#64748B{% endif %}; letter-spacing: 0.6px;">Folder 07</div>
+                <div style="font-size: 1.05rem; font-weight: 900; color: var(--primary-deep-navy); margin: 0.2rem 0;">Properties, Vehicles &amp; Valuables</div>
+                <div style="font-size: 0.8rem; color: #64748B; line-height: 1.45;">Keep a running record of your achievements and valuables—safeguarding registered land titles, indentures, residential property, vehicle logbooks, and other valuables.</div>
+              </div>
+
+              <div class="deck-flank-box" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.05) 0%, rgba(5, 150, 105, 0.09) 100%); border: 1.5px solid rgba(16, 185, 129, 0.35); border-radius: 16px; padding: 1.25rem; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; box-shadow: inset 0 0 20px rgba(16, 185, 129, 0.04);">
+                <div style="width: 44px; height: 44px; border-radius: 12px; background: rgba(16, 185, 129, 0.15); border: 1px solid #10B981; display: flex; align-items: center; justify-content: center; font-size: 1.35rem; margin-bottom: 0.5rem;">🇬🇭</div>
+                <div style="font-size: 0.7rem; font-weight: 900; letter-spacing: 0.8px; text-transform: uppercase; color: #059669; margin-bottom: 2px;">Act 843 Compliant</div>
+                <div style="font-size: 0.78rem; color: #64748B; line-height: 1.35;">Statutory Data Protection Act privacy &amp; verified next-of-kin protocols.</div>
+              </div>
+            </div>
+          </div>
+
+          <section class="claims-lifecycle-section" id="how-it-works">
+            <div class="lifecycle-header">
+              <span class="section-tagline">⚡ Information Disbursement Protocol</span>
+              <h2 class="section-headline">How Legacy Information Disbursement Operates</h2>
+              <p class="section-description" style="margin-bottom: 0;">
+                A zero-information leakage clearinghouse protocol that authenticates next-of-kin and disburses verified estate dossiers directly to families to settle claims with underwriters.
+              </p>
+            </div>
+
+            <div class="lifecycle-grid">
+              <div class="lifecycle-card">
+                <div class="lifecycle-badge-row">
+                  <span class="lifecycle-num">STEP 01</span>
+                  <span class="lifecycle-icon">🔍</span>
+                </div>
+                <h4 class="lifecycle-title">Confidential Query</h4>
+                <p class="lifecycle-body">Search using a loved one's Ghana Card ID to verify if archived legacy records exist, without exposing asset balances.</p>
+                <div class="lifecycle-connector" aria-hidden="true">→</div>
+              </div>
+
+              <div class="lifecycle-card">
+                <div class="lifecycle-badge-row">
+                  <span class="lifecycle-num">STEP 02</span>
+                  <span class="lifecycle-icon">🛡️</span>
+                </div>
+                <h4 class="lifecycle-title">Identity Intake &amp; Retrieval Fee</h4>
+                <p class="lifecycle-body">Submit biometric verification and settle the standard verification fee securely via Paystack.</p>
+                <div class="lifecycle-connector" aria-hidden="true">→</div>
+              </div>
+
+              <div class="lifecycle-card">
+                <div class="lifecycle-badge-row">
+                  <span class="lifecycle-num">STEP 03</span>
+                  <span class="lifecycle-icon">🔐</span>
+                </div>
+                <h4 class="lifecycle-title">Dossier Clearance</h4>
+                <p class="lifecycle-body">The system validates kinship match and provisions dedicated access keys to the claimant’s decrypted record room.</p>
+                <div class="lifecycle-connector" aria-hidden="true">→</div>
+              </div>
+
+              <div class="lifecycle-card">
+                <div class="lifecycle-badge-row">
+                  <span class="lifecycle-num">STEP 04</span>
+                  <span class="lifecycle-icon">⚡</span>
+                </div>
+                <h4 class="lifecycle-title">Record Disbursement</h4>
+                <p class="lifecycle-body">Receive full policy numbers, bank account rosters, and digital deeds to submit authenticated claims directly to financial firms.</p>
+              </div>
+            </div>
+
+            <div class="pwa-install-element" style="margin-top: 1.75rem; background: #ffffff; border: 1.5px solid rgba(6, 182, 212, 0.25); border-radius: 16px; padding: 1.15rem 1.5rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; box-shadow: 0 4px 20px rgba(10, 25, 47, 0.04);">
+              <div style="display: flex; align-items: center; gap: 14px;">
+                <span style="font-size: 1.8rem;">📱</span>
+                <div>
+                  <div style="font-size: 0.95rem; font-weight: 800; color: #0A192F;">Keep Emergency Access in Your Pocket</div>
+                  <div style="font-size: 0.8rem; color: #64748B;">Add InheritanceBox to your home screen for rapid biometric authentication and family policy lookup.</div>
+                </div>
+              </div>
+              <button type="button" onclick="triggerPwaInstall()" class="no-loader" style="background: linear-gradient(135deg, #0284c7 0%, #06b6d4 100%); color: #ffffff; border: none; font-weight: 800; font-size: 0.84rem; padding: 0.75rem 1.4rem; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 14px rgba(6, 182, 212, 0.35);">
+                📲 Add to Home Screen
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MASTER ACCORDION 03: Security, Governance & Act 843 Compliance -->
+  <div class="godmode-item" id="drawer-security-governance">
+    <button type="button" class="godmode-trigger no-loader" aria-expanded="false" aria-controls="panel-security-governance">
+      <div class="godmode-trigger-left">
+        <div class="godmode-icon-box">🛡️</div>
+        <div class="godmode-title-wrap">
+          <div class="godmode-kicker">03 • Governance &amp; Cryptographic Defense</div>
+          <div class="godmode-title">Security, Corporate Governance &amp; Act 843</div>
+          <div class="godmode-sub">Group policy administration, zero-leakage relational discovery, AES-256 encryption &amp; audit logging</div>
+        </div>
+      </div>
+      <div class="godmode-trigger-right">
+        <span class="godmode-count-badge">AES-256 • Act 843</span>
+        <span class="godmode-chevron" aria-hidden="true">
+          <span class="gm-label-closed">Click to Read</span>
+          <span class="gm-label-open">Close</span>
+          <svg class="gm-chevron-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </span>
+      </div>
+    </button>
+    <div class="godmode-panel-wrap" id="panel-security-governance">
+      <div class="godmode-panel-inner">
+        <div class="godmode-panel-content">
+          <div class="admin-spotlight">
+            <div class="spotlight-col">
+              <h3>👥 Group Policy &amp; Corporate Governance</h3>
+              <p>In the case of group or corporate insurance schemes, the <strong>Policy Admin</strong> is explicitly registered and granted dedicated administration capabilities.</p>
+              <ul class="req-bullets" style="color: var(--accent-light-cyan);">
+                <li>Clear designation of the primary Group Policy Admin</li>
+                <li>Employee and family member roster management</li>
+                <li>Group claim coordination and status monitoring</li>
+              </ul>
+            </div>
+            <div class="spotlight-col">
+              <h3>🔍 Relational Discovery &amp; Disbursement</h3>
+              <p>When a relative initiates a search, the system verifies records and disburses verified institutional information without compromising sensitive personal data during preliminary queries.</p>
+              <ul class="req-bullets" style="color: var(--accent-light-cyan);">
+                <li>Zero sensitive information leakage during public searches</li>
+                <li>Biometric kinship verification &amp; audit logging</li>
+                <li>Disbursement of certified claim dossiers and contacts</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="security-governance-box">
+            <div class="sec-item">
+              <div class="sec-icon">🔒</div>
+              <div>
+                <div class="sec-head">AES-256 ibox Encryption</div>
+                <div class="sec-desc">All wills, land indentures, and asset documentation are encrypted at rest with multi-layer key derivation.</div>
+              </div>
+            </div>
+            <div class="sec-item">
+              <div class="sec-icon">🏛️</div>
+              <div>
+                <div class="sec-head">Data Protection Act Compliance</div>
+                <div class="sec-desc">Fully compliant with the Ghana Data Protection Act (Act 843), guaranteeing privacy and audited access.</div>
+              </div>
+            </div>
+            <div class="sec-item">
+              <div class="sec-icon">📜</div>
+              <div>
+                <div class="sec-head">Tamper-Proof Audit Logging</div>
+                <div class="sec-desc">Every profile modification, emergency contact update, and file access request generates a timestamped log.</div>
+              </div>
+            </div>
+            <div class="sec-item">
+              <div class="sec-icon">⚡</div>
+              <div>
+                <div class="sec-head">Verified Information Disbursement</div>
+                <div class="sec-desc">Eliminates lost family wealth by disbursing certified policy documentation directly to authorized next-of-kin to initiate payout proceedings.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MASTER ACCORDION 04: Frequently Asked Questions (Nested Interactive Dropdowns) -->
+  <div class="godmode-item" id="drawer-faqs">
+    <button type="button" class="godmode-trigger no-loader" aria-expanded="false" aria-controls="panel-faqs">
+      <div class="godmode-trigger-left">
+        <div class="godmode-icon-box">❓</div>
+        <div class="godmode-title-wrap">
+          <div class="godmode-kicker">04 • Got Questions?</div>
+          <div class="godmode-title">Frequently Asked Questions</div>
+          <div class="godmode-sub">Clear answers on multi-insurer policies, lifetime privacy, biometrics, payouts &amp; group policies</div>
+        </div>
+      </div>
+      <div class="godmode-trigger-right">
+        <span class="godmode-count-badge">7 Answers</span>
+        <span class="godmode-chevron" aria-hidden="true">
+          <span class="gm-label-closed">Click to Read</span>
+          <span class="gm-label-open">Close</span>
+          <svg class="gm-chevron-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </span>
+      </div>
+    </button>
+    <div class="godmode-panel-wrap" id="panel-faqs">
+      <div class="godmode-panel-inner">
+        <div class="godmode-panel-content">
+          <div style="text-align: center; max-width: 680px; margin: 0 auto 1.75rem; display: flex; flex-direction: column; align-items: center;">
+            <span class="section-tagline">Got Questions?</span>
+            <h2 class="section-headline">Frequently Asked Questions</h2>
+            <p class="section-description" style="margin-bottom: 0;">
+              Clear answers on how <span class="brand-inheritancebox dark-contrast"><span class="p-inheritance">inheritance</span><span class="p-box">box</span></span> protects policyholders and simplifies family inheritance.
+            </p>
+          </div>
+
+          <div class="faq-container">
+            <div class="faq-accordion-item">
+              <button type="button" class="faq-accordion-btn no-loader" aria-expanded="false">
+                <span>Can a policyholder hold policies from different insurance companies on one profile?</span>
+                <span class="faq-accordion-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-accordion-panel">
+                <div class="faq-accordion-panel-inner">
+                  <div class="faq-accordion-answer">Yes. <span class="brand-inheritancebox dark-contrast"><span class="p-inheritance">inheritance</span><span class="p-box">box</span></span> allows policyholders to aggregate life, health, vehicle, and property insurance policies, private documents and other valuables across different underwriting companies into a single encrypted dashboard.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="faq-accordion-item">
+              <button type="button" class="faq-accordion-btn no-loader" aria-expanded="false">
+                <span>Information regarding sensitive documents, digital wills, and estate records: who is permitted access?</span>
+                <span class="faq-accordion-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-accordion-panel">
+                <div class="faq-accordion-panel-inner">
+                  <div class="faq-accordion-answer">Information regarding sensitive documents, deeds, and digital wills remains locked under AES-256 cryptographic protection. These records are strictly accessible by the policyholder <b>ONLY</b> during their lifetime, unless incapacitated and/or permits others and are released exclusively to <b>VERIFIED PERSONS</b> following mandatory biometric calibration and identity authentication.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="faq-accordion-item">
+              <button type="button" class="faq-accordion-btn no-loader" aria-expanded="false">
+                <span>How does family policy discovery work using only a Ghana Card ID?</span>
+                <span class="faq-accordion-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-accordion-panel">
+                <div class="faq-accordion-panel-inner">
+                  <div class="faq-accordion-answer">Surviving relatives enter a deceased loved one's Ghana Card ID (GHA-XXXXXXXXX-X) to verify active underwritten coverage. Preliminary searches confirm policy existence while keeping policy values, sums assured, and private documents concealed until formal next-of-kin intake.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="faq-accordion-item">
+              <button type="button" class="faq-accordion-btn no-loader" aria-expanded="false">
+                <span>Why is a 3-angle biometric facial capture required before unlocking an ibox?</span>
+                <span class="faq-accordion-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-accordion-panel">
+                <div class="faq-accordion-panel-inner">
+                  <div class="faq-accordion-answer">To prevent fraudulent liquidation, impersonation, and estate diversion, Ghanaian data and estate regulations require front, left, and right facial verification. Each capture is matched against registered next-of-kin records and permanently logged into the audit ibox.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="faq-accordion-item">
+              <button type="button" class="faq-accordion-btn no-loader" aria-expanded="false">
+                <span>Does InheritanceBox hold money or pay out insurance claims directly?</span>
+                <span class="faq-accordion-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-accordion-panel">
+                <div class="faq-accordion-panel-inner">
+                  <div class="faq-accordion-answer">No. <span class="brand-inheritancebox dark-contrast"><span class="p-inheritance">inheritance</span><span class="p-box">box</span></span> is strictly an encrypted estate information registry and disbursement clearinghouse. We do not underwrite insurance, hold policyholder investment funds, or execute cash disbursements. Once a claimant’s identity is legally authenticated, we disburse a certified claim discovery dossier—including policy numbers, asset records, and underwriter claim desk contacts—enabling families to claim their benefits directly from licensed institutions without middlemen.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="faq-accordion-item">
+              <button type="button" class="faq-accordion-btn no-loader" aria-expanded="false">
+                <span>Can policyholders catalog bank accounts, Treasury Bills, and land property?</span>
+                <span class="faq-accordion-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-accordion-panel">
+                <div class="faq-accordion-panel-inner">
+                  <div class="faq-accordion-answer">Yes. Beyond insurance policies, <span class="brand-inheritancebox dark-contrast"><span class="p-inheritance">inheritance</span><span class="p-box">box</span></span> functions as a comprehensive estate depository where citizens securely record commercial bank accounts, Government of Ghana Treasury Bills, mutual funds, listed GSE shares, land titles, and family lineage trees so assets are never lost or left unclaimed.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="faq-accordion-item">
+              <button type="button" class="faq-accordion-btn no-loader" aria-expanded="false">
+                <span>How are Group Policies managed?</span>
+                <span class="faq-accordion-icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-accordion-panel">
+                <div class="faq-accordion-panel-inner">
+                  <div class="faq-accordion-answer">For corporate or family group policies, the registered Policy Admin has distinct privileges to update beneficiary rosters, oversee renewals, and coordinate claims.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    const godmodeItems = Array.from(document.querySelectorAll('#godmode-command-deck .godmode-item'));
+    const toggleAllBtn = document.getElementById('btn-godmode-toggle-all');
+
+    function syncToggleAllButton() {
+      if (!toggleAllBtn || godmodeItems.length === 0) return;
+      const allOpen = godmodeItems.every(item => item.classList.contains('is-open'));
+      toggleAllBtn.setAttribute('data-state', allOpen ? 'expanded' : 'collapsed');
+      toggleAllBtn.innerHTML = allOpen
+        ? '<span>⊟ Collapse All Sections</span>'
+        : '<span>⊞ Expand All Sections</span>';
+    }
+
+    function setGodmodeItemState(item, open) {
+      if (!item) return;
+      const btn = item.querySelector('.godmode-trigger');
+      item.classList.toggle('is-open', open);
+      if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    godmodeItems.forEach(item => {
+      const btn = item.querySelector('.godmode-trigger');
+      if (!btn) return;
+      btn.addEventListener('click', function () {
+        const willOpen = !item.classList.contains('is-open');
+        setGodmodeItemState(item, willOpen);
+        syncToggleAllButton();
+      });
+    });
+
+    if (toggleAllBtn) {
+      toggleAllBtn.addEventListener('click', function () {
+        const shouldExpand = toggleAllBtn.getAttribute('data-state') !== 'expanded';
+        godmodeItems.forEach(item => setGodmodeItemState(item, shouldExpand));
+        syncToggleAllButton();
+      });
+    }
+
+    document.querySelectorAll('.faq-accordion-item').forEach(faqItem => {
+      const btn = faqItem.querySelector('.faq-accordion-btn');
+      if (!btn) return;
+      btn.addEventListener('click', function () {
+        const willOpen = !faqItem.classList.contains('is-open');
+        faqItem.classList.toggle('is-open', willOpen);
+        btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      });
+    });
+
+    if (window.location.hash === '#how-it-works') {
+      const targetDrawer = document.getElementById('drawer-modular-protocol');
+      if (targetDrawer) {
+        setGodmodeItemState(targetDrawer, true);
+        syncToggleAllButton();
+        setTimeout(() => {
+          const section = document.getElementById('how-it-works');
+          if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 280);
+      }
+    } else if (window.location.hash === '#drawer-faqs') {
+      const faqDrawer = document.getElementById('drawer-faqs');
+      if (faqDrawer) {
+        setGodmodeItemState(faqDrawer, true);
+        syncToggleAllButton();
+        setTimeout(() => {
+          faqDrawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 280);
+      }
+    }
+  });
+</script>
+{% endblock %}

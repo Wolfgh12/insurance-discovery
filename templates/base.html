@@ -358,9 +358,158 @@
 
     .footer-grid {
       display: grid;
-      grid-template-columns: 2fr 1fr 1fr 1.2fr;
+      grid-template-columns: 1.05fr 1.95fr;
       gap: 2.5rem;
+      align-items: start;
       margin-bottom: 2.75rem;
+    }
+
+    /* Footer God Mode Accordions */
+    .footer-godmode-deck {
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+
+    .footer-gm-item {
+      border-radius: 16px;
+      background: rgba(7, 20, 38, 0.85);
+      border: 1.5px solid rgba(6, 182, 212, 0.28);
+      overflow: hidden;
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .footer-gm-item.is-open {
+      border-color: #06B6D4;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), 0 0 18px rgba(6, 182, 212, 0.18);
+    }
+
+    .footer-gm-trigger {
+      width: 100%;
+      border: none;
+      background: linear-gradient(135deg, rgba(13, 37, 66, 0.92) 0%, rgba(10, 51, 83, 0.88) 100%);
+      color: #ffffff;
+      padding: 0.95rem 1.2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.85rem;
+      cursor: pointer;
+      text-align: left;
+      font-family: inherit;
+      position: relative;
+      transition: background 0.2s ease;
+    }
+
+    .footer-gm-trigger::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 4px;
+      background: linear-gradient(180deg, #38BDF8 0%, #06B6D4 100%);
+      opacity: 0.75;
+    }
+
+    .footer-gm-trigger:hover {
+      background: linear-gradient(135deg, rgba(16, 49, 86, 0.98) 0%, rgba(12, 64, 104, 0.95) 100%);
+    }
+
+    .footer-gm-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .footer-gm-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: rgba(6, 182, 212, 0.16);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1rem;
+      flex-shrink: 0;
+    }
+
+    .footer-gm-title {
+      font-size: 0.86rem;
+      font-weight: 900;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: #ffffff;
+    }
+
+    .footer-gm-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(6, 182, 212, 0.2);
+      border: 1.5px solid #38BDF8;
+      color: #ffffff;
+      font-size: 0.72rem;
+      font-weight: 800;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: all 0.25s ease;
+    }
+
+    .footer-gm-pill svg {
+      display: block;
+      transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .footer-gm-pill .fgm-open-text {
+      display: none;
+    }
+
+    .footer-gm-item.is-open .footer-gm-pill {
+      background: #06B6D4;
+      color: #071426;
+      border-color: #7DD3FC;
+    }
+
+    .footer-gm-item.is-open .footer-gm-pill .fgm-closed-text {
+      display: none;
+    }
+
+    .footer-gm-item.is-open .footer-gm-pill .fgm-open-text {
+      display: inline;
+    }
+
+    .footer-gm-item.is-open .footer-gm-pill svg {
+      transform: rotate(180deg);
+    }
+
+    .footer-gm-panel {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .footer-gm-item.is-open .footer-gm-panel {
+      grid-template-rows: 1fr;
+    }
+
+    .footer-gm-panel-inner {
+      overflow: hidden;
+    }
+
+    .footer-gm-panel-body {
+      padding: 1rem 1.25rem 1.2rem;
+      border-top: 1px dashed rgba(6, 182, 212, 0.25);
+    }
+
+    .footer-gm-panel-body .footer-links {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 0.65rem 1.25rem;
     }
 
     .footer-brand-col {
@@ -819,8 +968,7 @@
       transform: translateY(-2px);
     }
 
-    /* Fail-closed: hide PWA buttons until device install state is verified */
-    html:not(.pwa-ready) .pwa-install-element,
+    /* Hide PWA install buttons only when running inside the installed standalone app */
     .app-is-standalone .pwa-install-element {
       display: none !important;
     }
@@ -1073,9 +1221,10 @@
             </li>
           {% endif %}
 
-          <li><a href="{% url 'vault:pricing' %}" class="nav-link-item {% if request.resolver_match.url_name == 'pricing' or '/pricing' in request.path %}active{% endif %}" style="white-space: nowrap;">Plans & Pricing</a></li>
+          <li><a href="{% url 'vault:overview' %}" class="nav-link-item {% if request.resolver_match.url_name == 'overview' or '/overview' in request.path %}active{% endif %}" style="white-space: nowrap;">Overview</a></li>
+          <li><a href="{% url 'vault:pricing' %}" class="nav-link-item {% if request.resolver_match.url_name == 'pricing' or '/pricing' in request.path %}active{% endif %}" style="white-space: nowrap;">Plans &amp; Pricing</a></li>
           <li><a href="{% url 'vault:contact' %}" class="nav-link-item {% if request.resolver_match.url_name == 'contact' or '/contact' in request.path %}active{% endif %}" style="white-space: nowrap;">Contact Us</a></li>
-          <li><a href="/#faq" class="nav-link-item" style="white-space: nowrap;">FAQ</a></li>
+          <li><a href="{% url 'vault:overview' %}#drawer-faqs" class="nav-link-item" style="white-space: nowrap;">FAQ</a></li>
 
           {% if not user.is_staff and not user.is_superuser %}
             {% if user.username|slice:":9" == 'claimant_' %}
@@ -1216,49 +1365,102 @@
           </div>
         </div>
 
-        <!-- Column 2: Quick My ibox Navigation -->
-        <div>
-          <div class="footer-heading">My ibox Navigation</div>
-          <ul class="footer-links">
-            <li><a href="/#registry-search" class="footer-link">Search Registry</a></li>
-            <li><a href="/#vault-features" class="footer-link">My ibox Modules & Security</a></li>
-            <li><a href="{% url 'vault:pricing' %}" class="footer-link">Protection Plans & Pricing</a></li>
-            <li><a href="/#how-it-works" class="footer-link">Claims Verification Flow</a></li>
-            <li><a href="/#faq" class="footer-link">Frequently Asked Questions</a></li>
-            <li><a href="{% url 'vault:dashboard' %}" class="footer-link">Subscriber Dashboard</a></li>
-            <li>
-              <a href="{% url 'vault:claimant_dashboard' %}" class="footer-link" style="color: #38BDF8;">
-                🔐 Claimant Private Dashboard
-              </a>
-            </li>
-            <li class="pwa-install-element">
-              <a href="javascript:void(0)" onclick="triggerPwaInstall()" class="footer-link no-loader" style="color: #38BDF8; font-weight: 700;">
-                📲 Download App (PWA)
-              </a>
-            </li>
-          </ul>
-        </div>
+        <!-- Columns 2, 3 & 4: Collapsible Footer God Mode Accordions -->
+        <div class="footer-godmode-deck">
 
-        <!-- Column 3: Legal & Regulatory -->
-        <div>
-          <div class="footer-heading">Compliance & Legal</div>
-          <ul class="footer-links">
-            <li><a href="/#faq" class="footer-link">Data Protection Act 843</a></li>
-            <li><a href="/#faq" class="footer-link">Ghana Card ID Standards</a></li>
-            <li><a href="/#faq" class="footer-link">Privacy & My ibox Encryption</a></li>
-            <li><a href="/#faq" class="footer-link">Anti-Fraud & Penal Code</a></li>
-            <li><a href="{% url 'vault:terms' %}" class="footer-link">Terms of Service</a></li>
-          </ul>
-        </div>
+          <!-- Accordion 1: My ibox Navigation -->
+          <div class="footer-gm-item">
+            <button type="button" class="footer-gm-trigger no-loader" aria-expanded="false">
+              <span class="footer-gm-left">
+                <span class="footer-gm-icon">🧭</span>
+                <span class="footer-gm-title">My ibox Navigation</span>
+              </span>
+              <span class="footer-gm-pill" aria-hidden="true">
+                <span class="fgm-closed-text">Click to Read</span>
+                <span class="fgm-open-text">Close</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </span>
+            </button>
+            <div class="footer-gm-panel">
+              <div class="footer-gm-panel-inner">
+                <div class="footer-gm-panel-body">
+                  <ul class="footer-links">
+                    <li><a href="/#registry-search" class="footer-link">Search Registry</a></li>
+                    <li><a href="{% url 'vault:overview' %}" class="footer-link">Platform Overview &amp; Notice</a></li>
+                    <li><a href="{% url 'vault:pricing' %}" class="footer-link">Protection Plans &amp; Pricing</a></li>
+                    <li><a href="{% url 'vault:overview' %}#how-it-works" class="footer-link">Claims Verification Flow</a></li>
+                    <li><a href="{% url 'vault:overview' %}#drawer-faqs" class="footer-link">Frequently Asked Questions</a></li>
+                    <li><a href="{% url 'vault:dashboard' %}" class="footer-link">Subscriber Dashboard</a></li>
+                    <li>
+                      <a href="{% url 'vault:claimant_dashboard' %}" class="footer-link" style="color: #38BDF8;">
+                        🔐 Claimant Private Dashboard
+                      </a>
+                    </li>
+                    <li class="pwa-install-element">
+                      <a href="javascript:void(0)" onclick="triggerPwaInstall()" class="footer-link no-loader" style="color: #38BDF8; font-weight: 700;">
+                        📲 Download App (PWA)
+                      </a>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
 
-        <!-- Column 4: Integration & Partners -->
-        <div>
-          <div class="footer-heading">Underwriting & Trust</div>
-          <ul class="footer-links">
-            <li><a href="/#registry-search" class="footer-link">🇬🇭 National ID Integration</a></li>
-            <li><a href="/#registry-search" class="footer-link">📜 Certified Probate Storage</a></li>
-            <li><a href="/#registry-search" class="footer-link">⚡ 24/7 Redundant My ibox Sync</a></li>
-          </ul>
+          <!-- Accordion 2: Compliance & Legal -->
+          <div class="footer-gm-item">
+            <button type="button" class="footer-gm-trigger no-loader" aria-expanded="false">
+              <span class="footer-gm-left">
+                <span class="footer-gm-icon">⚖️</span>
+                <span class="footer-gm-title">Compliance &amp; Legal</span>
+              </span>
+              <span class="footer-gm-pill" aria-hidden="true">
+                <span class="fgm-closed-text">Click to Read</span>
+                <span class="fgm-open-text">Close</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </span>
+            </button>
+            <div class="footer-gm-panel">
+              <div class="footer-gm-panel-inner">
+                <div class="footer-gm-panel-body">
+                  <ul class="footer-links">
+                    <li><a href="/#faq" class="footer-link">Data Protection Act 843</a></li>
+                    <li><a href="/#faq" class="footer-link">Ghana Card ID Standards</a></li>
+                    <li><a href="/#faq" class="footer-link">Privacy &amp; My ibox Encryption</a></li>
+                    <li><a href="/#faq" class="footer-link">Anti-Fraud &amp; Penal Code</a></li>
+                    <li><a href="{% url 'vault:terms' %}" class="footer-link">Terms of Service</a></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Accordion 3: Underwriting & Trust -->
+          <div class="footer-gm-item">
+            <button type="button" class="footer-gm-trigger no-loader" aria-expanded="false">
+              <span class="footer-gm-left">
+                <span class="footer-gm-icon">🛡️</span>
+                <span class="footer-gm-title">Underwriting &amp; Trust</span>
+              </span>
+              <span class="footer-gm-pill" aria-hidden="true">
+                <span class="fgm-closed-text">Click to Read</span>
+                <span class="fgm-open-text">Close</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </span>
+            </button>
+            <div class="footer-gm-panel">
+              <div class="footer-gm-panel-inner">
+                <div class="footer-gm-panel-body">
+                  <ul class="footer-links">
+                    <li><a href="/#registry-search" class="footer-link">🇬🇭 National ID Integration</a></li>
+                    <li><a href="/#registry-search" class="footer-link">📜 Certified Probate Storage</a></li>
+                    <li><a href="/#registry-search" class="footer-link">⚡ 24/7 Redundant My ibox Sync</a></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+
         </div>
 
       </div>
@@ -1587,17 +1789,22 @@
 
           <!-- Core Section Links -->
           <li>
-            <a href="{% url 'vault:pricing' %}" class="mobile-nav-link" onclick="closeMobileDrawer()">
-              Plans & Pricing
+            <a href="{% url 'vault:overview' %}" class="mobile-nav-link {% if request.resolver_match.url_name == 'overview' or '/overview' in request.path %}active{% endif %}" onclick="closeMobileDrawer()">
+              Overview &amp; Statutory Notice
             </a>
           </li>
           <li>
-            <a href="{% url 'vault:contact' %}" class="mobile-nav-link" onclick="closeMobileDrawer()">
+            <a href="{% url 'vault:pricing' %}" class="mobile-nav-link {% if request.resolver_match.url_name == 'pricing' or '/pricing' in request.path %}active{% endif %}" onclick="closeMobileDrawer()">
+              Plans &amp; Pricing
+            </a>
+          </li>
+          <li>
+            <a href="{% url 'vault:contact' %}" class="mobile-nav-link {% if request.resolver_match.url_name == 'contact' or '/contact' in request.path %}active{% endif %}" onclick="closeMobileDrawer()">
               Contact Us
             </a>
           </li>
           <li>
-            <a href="/#faq" class="mobile-nav-link" onclick="closeMobileDrawer()">
+            <a href="{% url 'vault:overview' %}#drawer-faqs" class="mobile-nav-link" onclick="closeMobileDrawer()">
               FAQ
             </a>
           </li>
@@ -2479,14 +2686,9 @@
           return 'installed';
         }
 
-        // State 4: Not installed -> show Download App if browser supports install (or iOS Safari)
-        if (deferredInstallPrompt || isIOS) {
-          renderDownloadState();
-          return 'installable';
-        }
-
-        hideAllInstallButtons();
-        return 'unsupported';
+        // State 4: Not installed -> always show Download App in standard browser tabs
+        renderDownloadState();
+        return 'installable';
       }
 
       syncInstallationState();
@@ -2660,6 +2862,21 @@
         deferredInstallPrompt = null;
       });
     })();
+  </script>
+
+  <!-- Footer God Mode Accordion Controller -->
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      document.querySelectorAll('.footer-gm-item').forEach(function (item) {
+        const btn = item.querySelector('.footer-gm-trigger');
+        if (!btn) return;
+        btn.addEventListener('click', function () {
+          const willOpen = !item.classList.contains('is-open');
+          item.classList.toggle('is-open', willOpen);
+          btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        });
+      });
+    });
   </script>
 
   {% block extra_js %}{% endblock %}

@@ -6,6 +6,7 @@ app_name = 'vault'
 
 urlpatterns = [
     path('', views.home_search_view, name='home'),
+    path('overview/', views.overview_view, name='overview'),
     path('login/', views.login_view, name='login'),
     path('signup/', views.signup_view, name='signup'),
     path('pricing/', views.pricing_view, name='pricing'),
